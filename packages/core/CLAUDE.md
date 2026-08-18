@@ -12,7 +12,8 @@ hot path, and it maps directly onto Tromp diagrams, where a variable is a line
 to its binder rather than a name.
 
 Keep a separate named surface syntax for parsing and printing. Convert at the
-boundary, both directions, and test the round trip.
+boundary, both directions, and test the round trip. The representation and both
+conversions are documented in `docs/de-bruijn.md` at the repo root.
 
 ## Reduction
 

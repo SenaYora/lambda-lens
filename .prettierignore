@@ -5,3 +5,4 @@ coverage
 *.min.*
 package-lock.json
 .idea
+.claude
