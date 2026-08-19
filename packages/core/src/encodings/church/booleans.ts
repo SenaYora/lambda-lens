@@ -1,4 +1,4 @@
-import { App, Lam, type Term, Var } from '../../term';
+import { alphaEquivalent, App, Lam, type Term, Var } from '../../term';
 
 /** TRUE = λa b. a — selects the first of its two arguments. */
 export const TRUE: Term = Lam('a', Lam('b', Var(1)));
@@ -32,3 +32,23 @@ export const IF: Term = Lam(
   'else',
   App(Var(2), Var(1), Var(0)),
 );
+
+/** Builds the term for a host-language boolean. */
+export function fromBoolean(value: boolean): Term {
+  return value ? TRUE : FALSE;
+}
+
+/**
+ * Display-time narrowing: recognize an already-reduced term as a Church
+ * boolean, or null. Purely structural — it never reduces.
+ *
+ * Honest ambiguity: FALSE and ZERO are the same term (λa. λb. b ≡
+ * λf. λx. x), so readBoolean(ZERO) is false and readNatural(FALSE) is 0.
+ * Readback reports shape; choosing which reading to show is the display
+ * layer's decision.
+ */
+export function readBoolean(term: Term): boolean | null {
+  if (alphaEquivalent(term, TRUE)) return true;
+  if (alphaEquivalent(term, FALSE)) return false;
+  return null;
+}

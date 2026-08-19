@@ -1,0 +1,121 @@
+import { expect, test } from 'vitest';
+
+import { reduce } from '../../reduction';
+import { alphaEquivalent, App, type Term, Var } from '../../term';
+import { churchEncoding as enc } from '../church';
+
+// Conformance laws for the Encoding contract, exercised the way the
+// transpiler will: through the bundle only, never through the church/
+// files directly. Exact step counts are pinned in the per-module suites;
+// this suite asserts the reduce-then-read-back laws.
+
+function normalForm(term: Term): Term {
+  const trace = reduce(term, { maxSteps: 500 });
+  expect(trace.outcome).toBe('normal-form');
+  return trace.result;
+}
+
+test('boolean truth tables survive the fromBoolean/readBoolean roundtrip', () => {
+  const { AND, OR, fromBoolean, readBoolean } = enc.booleans;
+  for (const a of [true, false]) {
+    for (const b of [true, false]) {
+      const and = normalForm(App(AND, fromBoolean(a), fromBoolean(b)));
+      expect(readBoolean(and)).toBe(a && b);
+      const or = normalForm(App(OR, fromBoolean(a), fromBoolean(b)));
+      expect(readBoolean(or)).toBe(a || b);
+    }
+  }
+});
+
+test('natural arithmetic survives the fromNatural/readNatural roundtrip', () => {
+  const { ADD, EXPONENT, fromNatural, readNatural } = enc.naturals;
+  const added = normalForm(App(ADD, fromNatural(2), fromNatural(3)));
+  expect(readNatural(added)).toBe(5);
+  const powered = normalForm(App(EXPONENT, fromNatural(2), fromNatural(3)));
+  expect(readNatural(powered)).toBe(8);
+});
+
+test('SUBTRACT is monus through the bundle: 2 − 3 reads back as 0', () => {
+  const { SUBTRACT, fromNatural, readNatural } = enc.naturals;
+  const result = normalForm(App(SUBTRACT, fromNatural(2), fromNatural(3)));
+  expect(readNatural(result)).toBe(0);
+});
+
+// Cross-type law: a natural comparison produces a boolean the boolean
+// recognizer can read — the two bundles agree on what a boolean is.
+test('EQUALS produces a readable boolean', () => {
+  const { EQUALS, fromNatural } = enc.naturals;
+  const equal = normalForm(App(EQUALS, fromNatural(2), fromNatural(2)));
+  expect(enc.booleans.readBoolean(equal)).toBe(true);
+  const unequal = normalForm(App(EQUALS, fromNatural(2), fromNatural(3)));
+  expect(enc.booleans.readBoolean(unequal)).toBe(false);
+});
+
+test('derived comparisons produce readable booleans', () => {
+  const { GREATER, GREATER_OR_EQUAL, LESSER, NOT_EQUALS, fromNatural } =
+    enc.naturals;
+  const { readBoolean } = enc.booleans;
+  const compare = (op: Term, m: number, n: number): boolean | null =>
+    readBoolean(normalForm(App(op, fromNatural(m), fromNatural(n))));
+  expect(compare(LESSER, 2, 3)).toBe(true);
+  expect(compare(LESSER, 3, 3)).toBe(false);
+  expect(compare(GREATER, 3, 2)).toBe(true);
+  expect(compare(GREATER, 3, 3)).toBe(false);
+  expect(compare(GREATER_OR_EQUAL, 3, 3)).toBe(true);
+  expect(compare(GREATER_OR_EQUAL, 2, 3)).toBe(false);
+  expect(compare(NOT_EQUALS, 2, 3)).toBe(true);
+  expect(compare(NOT_EQUALS, 2, 2)).toBe(false);
+});
+
+test('integer arithmetic survives the fromInteger/readInteger roundtrip', () => {
+  const { ADD, SUBTRACT, MULTIPLY, EXPONENT, fromInteger, readInteger } =
+    enc.integers;
+  expect(
+    readInteger(normalForm(App(ADD, fromInteger(2), fromInteger(-3)))),
+  ).toBe(-1);
+  // Real subtraction: where the naturals' monus saturated to 0.
+  expect(
+    readInteger(normalForm(App(SUBTRACT, fromInteger(2), fromInteger(3)))),
+  ).toBe(-1);
+  expect(
+    readInteger(normalForm(App(MULTIPLY, fromInteger(-2), fromInteger(3)))),
+  ).toBe(-6);
+  expect(
+    readInteger(normalForm(App(EXPONENT, fromInteger(-2), fromInteger(3)))),
+  ).toBe(-8);
+});
+
+test('integer comparisons produce readable booleans', () => {
+  const { LESSER, fromInteger } = enc.integers;
+  const { readBoolean } = enc.booleans;
+  expect(
+    readBoolean(normalForm(App(LESSER, fromInteger(-3), fromInteger(2)))),
+  ).toBe(true);
+  expect(
+    readBoolean(normalForm(App(LESSER, fromInteger(2), fromInteger(-3)))),
+  ).toBe(false);
+});
+
+test('pairs built with fromPair select and read back', () => {
+  const { FIRST, SECOND, PAIR_SHUFFLE, fromPair, readPair } = enc.pairs;
+  const pair = fromPair(Var(0), Var(1));
+  expect(alphaEquivalent(normalForm(App(FIRST, pair)), Var(0))).toBe(true);
+  expect(alphaEquivalent(normalForm(App(SECOND, pair)), Var(1))).toBe(true);
+  const swapped = readPair(normalForm(App(PAIR_SHUFFLE, pair)));
+  expect(swapped).not.toBeNull();
+  if (!swapped) return;
+  expect(alphaEquivalent(swapped.first, Var(1))).toBe(true);
+  expect(alphaEquivalent(swapped.second, Var(0))).toBe(true);
+});
+
+// Nested narrowing composes: a pair of numerals reads back component by
+// component — the shape the integer encoding will rely on.
+test('readPair components narrow further with readNatural', () => {
+  const { fromPair, readPair } = enc.pairs;
+  const { fromNatural, readNatural } = enc.naturals;
+  const read = readPair(fromPair(fromNatural(2), fromNatural(3)));
+  expect(read).not.toBeNull();
+  if (!read) return;
+  expect(readNatural(read.first)).toBe(2);
+  expect(readNatural(read.second)).toBe(3);
+});

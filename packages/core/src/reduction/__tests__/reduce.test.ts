@@ -1,16 +1,6 @@
 import { expect, test } from 'vitest';
 
-import {
-  ADD,
-  FIVE,
-  IDENTITY,
-  OMEGA,
-  SUCCESSOR,
-  THREE,
-  TRUE,
-  TWO,
-  Y,
-} from '../../encodings';
+import { IDENTITY, naturals, OMEGA, TRUE, Y } from '../../encodings';
 import { alphaEquivalent, App, Lam, Var } from '../../term';
 import { reduce } from '../reduce';
 import { applyBetaAt } from '../step';
@@ -49,9 +39,9 @@ test('Ω exhausts the budget, reproducing itself at every step', () => {
 });
 
 test('SUCCESSOR 2 normalizes to 3', () => {
-  const trace = reduce(App(SUCCESSOR, TWO), { maxSteps: 20 });
+  const trace = reduce(App(naturals.SUCCESSOR, naturals.TWO), { maxSteps: 20 });
   expect(trace.outcome).toBe('normal-form');
-  expect(alphaEquivalent(trace.result, THREE)).toBe(true);
+  expect(alphaEquivalent(trace.result, naturals.THREE)).toBe(true);
 });
 
 test('Y g unfolds toward g (g (g …)) and exhausts a small budget', () => {
@@ -66,13 +56,17 @@ test('Y g unfolds toward g (g (g …)) and exhausts a small budget', () => {
 });
 
 test('ADD 2 3 normalizes to 5', () => {
-  const trace = reduce(App(ADD, TWO, THREE), { maxSteps: 50 });
+  const trace = reduce(App(naturals.ADD, naturals.TWO, naturals.THREE), {
+    maxSteps: 50,
+  });
   expect(trace.outcome).toBe('normal-form');
-  expect(alphaEquivalent(trace.result, FIVE)).toBe(true);
+  expect(alphaEquivalent(trace.result, naturals.FIVE)).toBe(true);
 });
 
 test('every step is individually replayable and consecutive steps chain', () => {
-  const trace = reduce(App(ADD, TWO, THREE), { maxSteps: 50 });
+  const trace = reduce(App(naturals.ADD, naturals.TWO, naturals.THREE), {
+    maxSteps: 50,
+  });
   expect(trace.steps.length).toBeGreaterThan(0);
   trace.steps.forEach((step, i) => {
     expect(applyBetaAt(step.before, step.redex)).toEqual({

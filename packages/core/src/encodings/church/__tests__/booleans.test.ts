@@ -2,8 +2,18 @@ import { expect, test } from 'vitest';
 
 import { reduce } from '../../../reduction';
 import { alphaEquivalent, App, Lam, type Term, Var } from '../../../term';
-import { AND, FALSE, IF, NOT, OR, TRUE, XOR } from '../booleans';
-import { ZERO } from '../numerals';
+import {
+  AND,
+  FALSE,
+  fromBoolean,
+  IF,
+  NOT,
+  OR,
+  readBoolean,
+  TRUE,
+  XOR,
+} from '../booleans';
+import { naturals } from '../numbers';
 
 // TRUE and FALSE are selectors, so their shape is fixed. The combinators
 // built on them have several correct definitions — those are checked
@@ -28,7 +38,7 @@ test('FALSE is λa. λb. b — selects the second argument', () => {
 
 // Classic coincidence: λa. λb. b and λf. λx. x are the same term.
 test('FALSE is alpha-equivalent to Church zero', () => {
-  expect(alphaEquivalent(FALSE, ZERO)).toBe(true);
+  expect(alphaEquivalent(FALSE, naturals.ZERO)).toBe(true);
 });
 
 test('NOT truth table', () => {
@@ -70,4 +80,23 @@ test('"else if" is an IF chained as the else term', () => {
   // IF FALSE a (IF TRUE b c) falls through to the second condition.
   const chained = App(IF, FALSE, Var(0), App(IF, TRUE, Var(1), Var(2)));
   expectReduction(chained, Var(1), 10);
+});
+
+test('fromBoolean builds the matching constant', () => {
+  expect(fromBoolean(true)).toBe(TRUE);
+  expect(fromBoolean(false)).toBe(FALSE);
+});
+
+test('readBoolean recognizes the two constants and nothing else', () => {
+  expect(readBoolean(TRUE)).toBe(true);
+  expect(readBoolean(FALSE)).toBe(false);
+  expect(readBoolean(naturals.TWO)).toBeNull();
+  expect(readBoolean(NOT)).toBeNull();
+  expect(readBoolean(Var(0))).toBeNull();
+});
+
+// FALSE and ZERO are the same term, so both recognizers accept it.
+// Readback reports shape; the display layer picks which reading to show.
+test('readBoolean reads ZERO as false — the FALSE/ZERO coincidence', () => {
+  expect(readBoolean(naturals.ZERO)).toBe(false);
 });

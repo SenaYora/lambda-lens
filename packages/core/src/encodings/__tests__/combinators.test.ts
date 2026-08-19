@@ -2,7 +2,27 @@ import { expect, test } from 'vitest';
 
 import { reduce } from '../../reduction';
 import { alphaEquivalent, App, Var } from '../../term';
-import { THETA, Y } from '../combinators';
+import { IDENTITY, OMEGA, SELF_APPLICATION, THETA, Y } from '../combinators';
+
+test('IDENTITY returns its argument in one step', () => {
+  const trace = reduce(App(IDENTITY, Var(0)), { maxSteps: 10 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(trace.steps).toHaveLength(1);
+  expect(trace.result).toEqual(Var(0));
+});
+
+test('SELF_APPLICATION applies its argument to itself', () => {
+  const trace = reduce(App(SELF_APPLICATION, Var(0)), { maxSteps: 10 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(trace.steps).toHaveLength(1);
+  expect(trace.result).toEqual(App(Var(0), Var(0)));
+});
+
+test('OMEGA reduces to itself in a single step', () => {
+  const trace = reduce(OMEGA, { maxSteps: 1 });
+  const after = trace.steps[0]?.after;
+  expect(after !== undefined && alphaEquivalent(after, OMEGA)).toBe(true);
+});
 
 // The two fixed-point combinators unfold differently, and a trace shows it:
 // Θ g literally rebuilds Θ g inside the unfolding; Y g never rebuilds Y g,
