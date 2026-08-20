@@ -36,8 +36,8 @@ import {
 // the same two-lambda shell for every n, indices 1 = f and 0 = x
 // throughout the body.
 
-// Comparisons pay the full pair-fold price (EQUALS 2 3 alone costs 122
-// steps), so the budget here is roomier than in the boolean suite.
+// Comparisons run PREDECESSOR once per unit subtracted (EQUALS 2 3 alone
+// costs 63 steps), so the budget here is roomier than in the boolean suite.
 function expectReduction(
   term: Term,
   expected: Term,
@@ -108,66 +108,66 @@ test('EXPONENT 2 3 reduces to 8', () => {
 });
 
 test('PREDECESSOR peels one application off, saturating at ZERO', () => {
-  expectReduction(App(PREDECESSOR, THREE), TWO, 36);
-  expectReduction(App(PREDECESSOR, ZERO), ZERO, 9);
+  expectReduction(App(PREDECESSOR, THREE), TWO, 11);
+  expectReduction(App(PREDECESSOR, ZERO), ZERO, 4);
 });
 
-// The step counts here are the honest price of the pair-fold: SUBTRACT
-// runs the whole PREDECESSOR machinery once per unit subtracted.
+// The step counts here are the honest price of monus: SUBTRACT runs the
+// whole PREDECESSOR fold once per unit subtracted.
 test('SUBTRACT is monus: it saturates at ZERO', () => {
-  expectReduction(App(SUBTRACT, THREE, TWO), ONE, 66);
-  expectReduction(App(SUBTRACT, TWO, THREE), ZERO, 55);
+  expectReduction(App(SUBTRACT, THREE, TWO), ONE, 24);
+  expectReduction(App(SUBTRACT, TWO, THREE), ZERO, 24);
 });
 
 test('LESSER_OR_EQUAL compares through monus', () => {
-  expectReduction(App(LESSER_OR_EQUAL, TWO, THREE), TRUE, 60);
-  expectReduction(App(LESSER_OR_EQUAL, THREE, TWO), FALSE, 56);
-  expectReduction(App(LESSER_OR_EQUAL, THREE, THREE), TRUE, 87);
+  expectReduction(App(LESSER_OR_EQUAL, TWO, THREE), TRUE, 29);
+  expectReduction(App(LESSER_OR_EQUAL, THREE, TWO), FALSE, 28);
+  expectReduction(App(LESSER_OR_EQUAL, THREE, THREE), TRUE, 36);
 });
 
 test('EQUALS is two LESSER_OR_EQUAL checks combined with AND', () => {
-  expectReduction(App(EQUALS, TWO, TWO), TRUE, 108);
-  expectReduction(App(EQUALS, TWO, THREE), FALSE, 122);
+  expectReduction(App(EQUALS, TWO, TWO), TRUE, 56);
+  expectReduction(App(EQUALS, TWO, THREE), FALSE, 63);
 });
 
 test('GREATER_OR_EQUAL is LESSER_OR_EQUAL with the arguments swapped', () => {
-  expectReduction(App(GREATER_OR_EQUAL, THREE, TWO), TRUE, 62);
-  expectReduction(App(GREATER_OR_EQUAL, TWO, THREE), FALSE, 58);
-  expectReduction(App(GREATER_OR_EQUAL, THREE, THREE), TRUE, 89);
+  expectReduction(App(GREATER_OR_EQUAL, THREE, TWO), TRUE, 31);
+  expectReduction(App(GREATER_OR_EQUAL, TWO, THREE), FALSE, 30);
+  expectReduction(App(GREATER_OR_EQUAL, THREE, THREE), TRUE, 38);
 });
 
 test('LESSER is strict: NOT (n ≤ m)', () => {
-  expectReduction(App(LESSER, TWO, THREE), TRUE, 61);
-  expectReduction(App(LESSER, THREE, TWO), FALSE, 65);
-  expectReduction(App(LESSER, THREE, THREE), FALSE, 92);
+  expectReduction(App(LESSER, TWO, THREE), TRUE, 33);
+  expectReduction(App(LESSER, THREE, TWO), FALSE, 34);
+  expectReduction(App(LESSER, THREE, THREE), FALSE, 41);
 });
 
 test('GREATER is strict: NOT (m ≤ n)', () => {
-  expectReduction(App(GREATER, THREE, TWO), TRUE, 61);
-  expectReduction(App(GREATER, TWO, THREE), FALSE, 65);
-  expectReduction(App(GREATER, THREE, THREE), FALSE, 92);
+  expectReduction(App(GREATER, THREE, TWO), TRUE, 33);
+  expectReduction(App(GREATER, TWO, THREE), FALSE, 34);
+  expectReduction(App(GREATER, THREE, THREE), FALSE, 41);
 });
 
 test('NOT_EQUALS is NOT (EQUALS m n)', () => {
-  expectReduction(App(NOT_EQUALS, TWO, THREE), TRUE, 127);
-  expectReduction(App(NOT_EQUALS, TWO, TWO), FALSE, 113);
+  expectReduction(App(NOT_EQUALS, TWO, THREE), TRUE, 68);
+  expectReduction(App(NOT_EQUALS, TWO, TWO), FALSE, 61);
 });
 
 // The Y-loop pays LESSER + SUBTRACT per round, and both scale with the
 // dividend — 17 ÷ 2 runs nine rounds for over ten thousand steps. The
 // budgets here are sized accordingly.
 test('DIVIDE is floor division by repeated subtraction', () => {
-  expectReduction(App(DIVIDE, FIVE, THREE), ONE, 335, 1000);
-  expectReduction(App(DIVIDE, fromNatural(10), FIVE), TWO, 1534, 5000);
-  expectReduction(App(DIVIDE, fromNatural(17), TWO), EIGHT, 10259, 20000);
-  expectReduction(App(DIVIDE, TWO, FIVE), ZERO, 71);
+  expectReduction(App(DIVIDE, FIVE, THREE), ONE, 147, 1000);
+  expectReduction(App(DIVIDE, fromNatural(10), FIVE), TWO, 484, 5000);
+  expectReduction(App(DIVIDE, fromNatural(17), TWO), EIGHT, 2833, 20000);
+  expectReduction(App(DIVIDE, TWO, FIVE), ZERO, 43);
 });
 
 test('MODULO is the same loop keeping the remainder', () => {
-  expectReduction(App(MODULO, FIVE, THREE), TWO, 474);
-  expectReduction(App(MODULO, fromNatural(17), TWO), ONE, 11883, 20000);
-  expectReduction(App(MODULO, fromNatural(10), FIVE), ZERO, 2146, 5000);
-  expectReduction(App(MODULO, TWO, FIVE), TWO, 71);
+  expectReduction(App(MODULO, FIVE, THREE), TWO, 187);
+  expectReduction(App(MODULO, fromNatural(17), TWO), ONE, 3225, 20000);
+  expectReduction(App(MODULO, fromNatural(10), FIVE), ZERO, 646, 5000);
+  expectReduction(App(MODULO, TWO, FIVE), TWO, 43);
 });
 
 test('DIVIDE and MODULO by ZERO diverge: the budget runs out', () => {

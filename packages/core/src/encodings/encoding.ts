@@ -105,6 +105,23 @@ export interface ListEncoding {
   readList(term: Term): readonly Term[] | null;
 }
 
+export interface StringEncoding {
+  readonly CHAR_EQUALS: Term;
+  readonly STRING_EQUALS: Term;
+  /** Builds the term for a single 8-bit character. */
+  fromChar(char: string): Term;
+  /** Builds the string VALUE directly — no reduction steps spent. */
+  fromString(value: string): Term;
+  /** Display-time narrowing: recognize an already-reduced term as an 8-bit char, or null. */
+  readChar(term: Term): string | null;
+  /**
+   * Display-time narrowing: recognize an already-reduced term as a string,
+   * or null. Chars come back decoded — a string is a list whose every
+   * element narrows to a char.
+   */
+  readString(term: Term): string | null;
+}
+
 export interface Encoding {
   readonly name: string;
   readonly booleans: BooleanEncoding;
@@ -112,4 +129,5 @@ export interface Encoding {
   readonly integers: IntegerEncoding;
   readonly pairs: PairEncoding;
   readonly lists: ListEncoding;
+  readonly strings: StringEncoding;
 }

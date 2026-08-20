@@ -3,7 +3,6 @@ import { App, Lam, type Term, Var } from '../../term';
 import { OMEGA } from '../combinators';
 import { FALSE, TRUE } from './booleans';
 import { SUCCESSOR, ZERO } from './numbers/naturals';
-import { FIRST, PAIR, SECOND } from './pairs';
 
 /**
  * NIL = λc n. n — the empty list ignores the cons step and returns the
@@ -42,27 +41,21 @@ export const IS_EMPTY: Term = Lam('l', App(Var(0), Lam('_', '_', FALSE), TRUE));
 export const HEAD: Term = Lam('l', App(Var(0), TRUE, OMEGA));
 
 /**
- * TAIL = λl. FIRST (l step (PAIR NIL NIL)) with
- * step = λh p. PAIR (SECOND p) (CONS h (SECOND p)).
- * A fold cannot stop after one cell, so rebuild the list while remembering
- * the previous rebuild — PREDECESSOR's pair-trick with payload: the fold
- * walks (NIL, NIL) → (NIL, [c]) → ([c], [b,c]) → ([b,c], [a,b,c]), then
- * FIRST reads the rebuild that is missing the head. Truncated at the
- * bottom: TAIL NIL is NIL, as PREDECESSOR ZERO is ZERO.
+ * TAIL = λl c n. l (λh p g. g h (p c)) (λg. n) (λh t. t) — PREDECESSOR's
+ * shifted fold with payloads: each layer withholds its own head, handing
+ * the selector g the head and the rest materialized with the real c. The
+ * final selector λh t. t drops the first head and keeps its rest.
+ * Truncated at the bottom: TAIL NIL is NIL, as PREDECESSOR ZERO is ZERO.
  */
 export const TAIL: Term = Lam(
   'l',
+  'c',
+  'n',
   App(
-    FIRST,
-    App(
-      Var(0),
-      Lam(
-        'h',
-        'p',
-        App(PAIR, App(SECOND, Var(0)), App(CONS, Var(1), App(SECOND, Var(0)))),
-      ),
-      App(PAIR, NIL, NIL),
-    ),
+    Var(2),
+    Lam('h', 'p', 'g', App(Var(0), Var(2), App(Var(1), Var(4)))),
+    Lam('g', Var(1)),
+    Lam('h', 't', Var(0)),
   ),
 );
 

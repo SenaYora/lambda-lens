@@ -6,8 +6,8 @@ export const TRUE: Term = Lam('a', Lam('b', Var(1)));
 /** FALSE = λa b. b — selects the second of its two arguments. Same term as Church zero. */
 export const FALSE: Term = Lam('a', Lam('b', Var(0)));
 
-/** NOT = λx. x FALSE TRUE — the boolean itself selects the opposite constant. */
-export const NOT: Term = Lam('x', App(Var(0), FALSE, TRUE));
+/** NOT = λx a b. x b a — hands the boolean its two arguments swapped. */
+export const NOT: Term = Lam('x', 'a', 'b', App(Var(2), Var(0), Var(1)));
 
 /** AND = λa b. a b FALSE — if a, then b, else FALSE. */
 export const AND: Term = Lam('a', 'b', App(Var(1), Var(0), FALSE));

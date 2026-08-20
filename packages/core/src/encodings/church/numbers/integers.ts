@@ -87,8 +87,8 @@ export const SUCCESSOR = Lam('p', App(ADD, Var(0), fromInteger(1)));
 
 /**
  * PREDECESSOR = λp. ADD p (−1) — the representation's payoff: where the
- * naturals' PREDECESSOR runs a pair-fold over the whole numeral, the
- * integers' is one cheap addition, because −1 exists to add.
+ * naturals' PREDECESSOR folds over the whole numeral, the integers' is
+ * one cheap addition, because −1 exists to add.
  */
 export const PREDECESSOR = Lam('p', App(ADD, Var(0), fromInteger(-1)));
 

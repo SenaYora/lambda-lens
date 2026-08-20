@@ -1,7 +1,6 @@
 import { App, Lam, type Term, Var } from '../../../term';
-import { Y } from '../../combinators';
+import { IDENTITY, Y } from '../../combinators';
 import { AND, FALSE, IF, NOT, TRUE } from '../booleans';
-import { FIRST, PAIR, SECOND } from '../pairs';
 
 /** Builds the Church numeral for n: λf. λx. f (f … (f x)) — n applications of f. */
 export function fromNatural(n: number): Term {
@@ -67,25 +66,17 @@ export const MULTIPLY: Term = Lam(
 export const EXPONENT: Term = Lam('m', 'n', App(Var(0), Var(1)));
 
 /**
- * PREDECESSOR = λn. FIRST (n step (PAIR ZERO ZERO)) with
- * step = λp. PAIR (SECOND p) (SUCCESSOR (SECOND p)).
- * A numeral cannot be peeled from the outside, so run it as a loop that
- * rebuilds the count while remembering the previous value: the pair walks
- * (0,0) → (0,1) → (1,2) → … → (n−1, n), then FIRST reads n−1.
- * Truncated at the bottom: PREDECESSOR ZERO is ZERO.
+ * PREDECESSOR = λn f x. n (λg h. h (g f)) (λu. x) I — Kleene's shifted fold.
  */
 export const PREDECESSOR: Term = Lam(
   'n',
+  'f',
+  'x',
   App(
-    FIRST,
-    App(
-      Var(0),
-      Lam(
-        'p',
-        App(PAIR, App(SECOND, Var(0)), App(SUCCESSOR, App(SECOND, Var(0)))),
-      ),
-      App(PAIR, ZERO, ZERO),
-    ),
+    Var(2),
+    Lam('g', 'h', App(Var(0), App(Var(1), Var(3)))),
+    Lam('u', Var(1)),
+    IDENTITY,
   ),
 );
 

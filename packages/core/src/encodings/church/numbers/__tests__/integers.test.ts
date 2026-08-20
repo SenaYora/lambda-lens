@@ -63,12 +63,12 @@ test('NORMALIZE collapses a pair to its canonical spelling', () => {
   expectReduction(
     App(NORMALIZE, fromPair(THREE, ONE)),
     fromPair(TWO, ZERO),
-    79,
+    44,
   );
   expectReduction(
     App(NORMALIZE, fromPair(ONE, THREE)),
     fromPair(ZERO, TWO),
-    94,
+    50,
   );
   expectReduction(App(NORMALIZE, fromPair(TWO, ZERO)), fromPair(TWO, ZERO), 25);
 });
@@ -81,7 +81,7 @@ test('NEGATE swaps the components — it is PAIR_SHUFFLE in disguise', () => {
 test('IS_ZERO holds exactly when both components agree', () => {
   expectReduction(App(IS_ZERO, fromInteger(0)), TRUE, 26);
   // Non-canonical zero is still zero.
-  expectReduction(App(IS_ZERO, fromPair(TWO, TWO)), TRUE, 110);
+  expectReduction(App(IS_ZERO, fromPair(TWO, TWO)), TRUE, 58);
   expectReduction(App(IS_ZERO, fromInteger(2)), FALSE, 18);
 });
 
@@ -89,13 +89,13 @@ test('IS_ZERO holds exactly when both components agree', () => {
 test('IS_NEGATIVE is strict', () => {
   expectReduction(App(IS_NEGATIVE, fromInteger(-2)), TRUE, 17);
   expectReduction(App(IS_NEGATIVE, fromInteger(0)), FALSE, 16);
-  expectReduction(App(IS_NEGATIVE, fromInteger(2)), FALSE, 34);
+  expectReduction(App(IS_NEGATIVE, fromInteger(2)), FALSE, 24);
 });
 
 test('IS_POSITIVE is strict', () => {
   expectReduction(App(IS_POSITIVE, fromInteger(2)), TRUE, 17);
   expectReduction(App(IS_POSITIVE, fromInteger(0)), FALSE, 16);
-  expectReduction(App(IS_POSITIVE, fromInteger(-2)), FALSE, 34);
+  expectReduction(App(IS_POSITIVE, fromInteger(-2)), FALSE, 24);
 });
 
 test('ADD is componentwise: (a,b) + (c,d) = (a+c, b+d)', () => {
@@ -132,8 +132,9 @@ test('SUCCESSOR adds one', () => {
   expectReduction(App(SUCCESSOR, fromInteger(-1)), fromPair(ONE, ONE), 23);
 });
 
-// One cheap ADD — no pair-fold. The naturals pay 36 steps to peel THREE;
-// the integers pay a flat 23 for any value, because −1 exists to add.
+// One cheap ADD — no fold over the numeral. The naturals pay 11 steps to
+// peel THREE; the integers pay a flat 23 for any value, because −1 exists
+// to add.
 test('PREDECESSOR is ADD of minus one', () => {
   expectReduction(App(PREDECESSOR, fromInteger(2)), fromPair(TWO, ONE), 23);
   // 0 − 1 is a genuine −1, where the naturals saturate to ZERO.
@@ -182,7 +183,7 @@ test('EXPONENT iterates MULTIPLY, truncating negative exponents', () => {
   expectReduction(
     App(EXPONENT, fromInteger(2), fromInteger(-2)),
     fromPair(ONE, ZERO),
-    29,
+    19,
   );
 });
 
@@ -192,25 +193,25 @@ test('DIVIDE truncates toward zero in all four sign combinations', () => {
   expectReduction(
     App(DIVIDE, fromInteger(7), fromInteger(2)),
     fromPair(THREE, ZERO),
-    1252,
+    611,
     5000,
   );
   expectReduction(
     App(DIVIDE, fromInteger(-7), fromInteger(2)),
     fromPair(ZERO, THREE),
-    1316,
+    640,
     5000,
   );
   expectReduction(
     App(DIVIDE, fromInteger(7), fromInteger(-2)),
     fromPair(ZERO, THREE),
-    1276,
+    625,
     5000,
   );
   expectReduction(
     App(DIVIDE, fromInteger(-7), fromInteger(-2)),
     fromPair(THREE, ZERO),
-    1340,
+    654,
     5000,
   );
 });
@@ -221,62 +222,62 @@ test('MODULO carries the dividend sign', () => {
   expectReduction(
     App(MODULO, fromInteger(7), fromInteger(2)),
     fromPair(ONE, ZERO),
-    1591,
+    728,
     5000,
   );
   expectReduction(
     App(MODULO, fromInteger(-7), fromInteger(2)),
     fromPair(ZERO, ONE),
-    1658,
+    760,
     5000,
   );
   expectReduction(
     App(MODULO, fromInteger(7), fromInteger(-2)),
     fromPair(ONE, ZERO),
-    1610,
+    737,
     5000,
   );
   expectReduction(
     App(MODULO, fromInteger(-7), fromInteger(-2)),
     fromPair(ZERO, ONE),
-    1677,
+    769,
     5000,
   );
 });
 
 test('ABSOLUTE negates exactly the negatives', () => {
-  expectReduction(App(ABSOLUTE, fromInteger(-3)), fromPair(THREE, ZERO), 47);
+  expectReduction(App(ABSOLUTE, fromInteger(-3)), fromPair(THREE, ZERO), 32);
   expectReduction(App(ABSOLUTE, fromInteger(2)), fromPair(TWO, ZERO), 19);
   expectReduction(App(ABSOLUTE, fromInteger(0)), fromPair(ZERO, ZERO), 20);
 });
 
 test('LESSER is IS_NEGATIVE of the difference', () => {
   expectReduction(App(LESSER, fromInteger(-3), fromInteger(2)), TRUE, 47);
-  expectReduction(App(LESSER, fromInteger(3), fromInteger(2)), FALSE, 99);
-  expectReduction(App(LESSER, fromInteger(2), fromInteger(2)), FALSE, 90);
+  expectReduction(App(LESSER, fromInteger(3), fromInteger(2)), FALSE, 68);
+  expectReduction(App(LESSER, fromInteger(2), fromInteger(2)), FALSE, 64);
 });
 
 test('GREATER is LESSER with the arguments swapped', () => {
   expectReduction(App(GREATER, fromInteger(3), fromInteger(-2)), TRUE, 47);
-  expectReduction(App(GREATER, fromInteger(2), fromInteger(3)), FALSE, 99);
-  expectReduction(App(GREATER, fromInteger(2), fromInteger(2)), FALSE, 90);
+  expectReduction(App(GREATER, fromInteger(2), fromInteger(3)), FALSE, 68);
+  expectReduction(App(GREATER, fromInteger(2), fromInteger(2)), FALSE, 64);
 });
 
 test('LESSER_OR_EQUAL is NOT GREATER', () => {
   expectReduction(
     App(LESSER_OR_EQUAL, fromInteger(2), fromInteger(3)),
     TRUE,
-    104,
+    73,
   );
   expectReduction(
     App(LESSER_OR_EQUAL, fromInteger(2), fromInteger(2)),
     TRUE,
-    95,
+    69,
   );
   expectReduction(
     App(LESSER_OR_EQUAL, fromInteger(3), fromInteger(2)),
     FALSE,
-    100,
+    72,
   );
 });
 
@@ -284,31 +285,31 @@ test('GREATER_OR_EQUAL is NOT LESSER', () => {
   expectReduction(
     App(GREATER_OR_EQUAL, fromInteger(3), fromInteger(2)),
     TRUE,
-    104,
+    73,
   );
   expectReduction(
     App(GREATER_OR_EQUAL, fromInteger(2), fromInteger(2)),
     TRUE,
-    95,
+    69,
   );
   expectReduction(
     App(GREATER_OR_EQUAL, fromInteger(2), fromInteger(3)),
     FALSE,
-    100,
+    72,
   );
 });
 
 // EQUALS cross-adds — a + d = b + c — so it never needs canonical inputs.
 test('EQUALS compares across spellings of the same value', () => {
-  expectReduction(App(EQUALS, fromInteger(2), fromInteger(2)), TRUE, 140);
+  expectReduction(App(EQUALS, fromInteger(2), fromInteger(2)), TRUE, 88);
   expectReduction(App(EQUALS, fromInteger(2), fromInteger(-2)), FALSE, 34);
   // (3, 1) is a non-canonical 2 and still compares equal to (2, 0).
-  expectReduction(App(EQUALS, fromPair(THREE, ONE), fromInteger(2)), TRUE, 212);
+  expectReduction(App(EQUALS, fromPair(THREE, ONE), fromInteger(2)), TRUE, 110);
 });
 
 test('NOT_EQUALS is NOT EQUALS', () => {
-  expectReduction(App(NOT_EQUALS, fromInteger(2), fromInteger(3)), TRUE, 159);
-  expectReduction(App(NOT_EQUALS, fromInteger(2), fromInteger(2)), FALSE, 145);
+  expectReduction(App(NOT_EQUALS, fromInteger(2), fromInteger(3)), TRUE, 100);
+  expectReduction(App(NOT_EQUALS, fromInteger(2), fromInteger(2)), FALSE, 93);
 });
 
 test('readInteger narrows any spelling back to a host number', () => {

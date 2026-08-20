@@ -53,6 +53,7 @@ ripples through the transpiler, the test suite, and the diagram's readability.
 | Numbers   | Signed integers as a pair of naturals `a−b`                                                                                                                                                    | 2026-08-19 |
 | Lists     | Church right fold (`[a,b] = λc n. c a (c b n)`) — `map`/`filter`/`reduce` need no Y and the trace is shaped like the data; `TAIL`/indexing pay `PREDECESSOR`'s pair-trick, `HEAD NIL` diverges | 2026-08-20 |
 | Recursion | Y combinator — normal order lets it terminate, and core's `WHILE` and `DIVIDE` already commit to it                                                                                            | 2026-08-20 |
+| Strings   | List of 8-bit chars, a char being the list of its 8 bits MSB-first (Tromp's convention) — list operations work on strings unchanged; equality folds one operand into a matcher, no Y needed    | 2026-08-20 |
 
 ### Operator decisions (JavaScript)
 

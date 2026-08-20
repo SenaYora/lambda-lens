@@ -5,6 +5,7 @@ import type {
   ListEncoding,
   NaturalEncoding,
   PairEncoding,
+  StringEncoding,
 } from '../encoding';
 import {
   AND,
@@ -35,6 +36,14 @@ import {
 } from './lists';
 import { integers, naturals } from './numbers';
 import { FIRST, fromPair, PAIR, PAIR_SHUFFLE, readPair, SECOND } from './pairs';
+import {
+  CHAR_EQUALS,
+  fromChar,
+  fromString,
+  readChar,
+  readString,
+  STRING_EQUALS,
+} from './strings';
 
 const churchBooleans: BooleanEncoding = {
   TRUE,
@@ -78,6 +87,15 @@ const churchPairs: PairEncoding = {
   readPair,
 };
 
+const churchStrings: StringEncoding = {
+  CHAR_EQUALS,
+  STRING_EQUALS,
+  fromChar,
+  fromString,
+  readChar,
+  readString,
+};
+
 export const churchEncoding: Encoding = {
   name: 'church',
   booleans: churchBooleans,
@@ -85,4 +103,5 @@ export const churchEncoding: Encoding = {
   integers: churchIntegers,
   pairs: churchPairs,
   lists: churchLists,
+  strings: churchStrings,
 };

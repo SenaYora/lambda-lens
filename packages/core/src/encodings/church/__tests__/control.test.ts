@@ -46,7 +46,7 @@ test('WHILE computes 2 + 3 by increment/decrement over a pair state', () => {
   const term = App(FIRST, App(WHILE, cond, body, App(PAIR, TWO, THREE)));
   const trace = reduce(term, { maxSteps: 2000 });
   expect(trace.outcome).toBe('normal-form');
-  expect(trace.steps).toHaveLength(304);
+  expect(trace.steps).toHaveLength(215);
   expect(naturals.readNatural(trace.result)).toBe(5);
 });
 
