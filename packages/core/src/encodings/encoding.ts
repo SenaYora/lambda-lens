@@ -84,6 +84,25 @@ export interface PairEncoding {
   readPair(term: Term): { readonly first: Term; readonly second: Term } | null;
 }
 
+export interface ObjectEncoding {
+  /** λm₀ … m_{w−1}. mᵢ — the width-w selector for slot i. */
+  selector(index: number, width: number): Term;
+  /** Wraps a plain value as the pre-method λ_. v that ignores self. */
+  field(value: Term): Term;
+  /** Builds the object VALUE directly (λs. s m₀ … m_{w−1} for Church) — no reduction steps spent. */
+  fromMethods(preMethods: readonly Term[]): Term;
+  /** λo. o selᵢ o — extract slot i and pass the object to it as self. */
+  invoke(index: number, width: number): Term;
+  /** λo m s. s (o sel₀) … m … (o sel_{w−1}) — functional slot replacement with late binding. */
+  update(index: number, width: number): Term;
+  /**
+   * Display-time narrowing: recognize an already-reduced term as an
+   * object. Pre-methods come back as Terms, self binder still on —
+   * nested narrowing composes at the display layer.
+   */
+  readObject(term: Term): readonly Term[] | null;
+}
+
 export interface ListEncoding {
   readonly NIL: Term;
   readonly CONS: Term;
@@ -130,4 +149,5 @@ export interface Encoding {
   readonly pairs: PairEncoding;
   readonly lists: ListEncoding;
   readonly strings: StringEncoding;
+  readonly objects: ObjectEncoding;
 }

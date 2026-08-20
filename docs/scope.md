@@ -47,13 +47,65 @@ Tier 3 may never ship. Do not treat it as planned work.
 Record each choice here as it's made, with the reason. An encoding change
 ripples through the transpiler, the test suite, and the diagram's readability.
 
-| Concept   | Encoding                                                                                                                                                                                       | Decided    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| Booleans  | Church (`λt.λf.t` / `λt.λf.f`)                                                                                                                                                                 | pending    |
-| Numbers   | Signed integers as a pair of naturals `a−b`                                                                                                                                                    | 2026-08-19 |
-| Lists     | Church right fold (`[a,b] = λc n. c a (c b n)`) — `map`/`filter`/`reduce` need no Y and the trace is shaped like the data; `TAIL`/indexing pay `PREDECESSOR`'s pair-trick, `HEAD NIL` diverges | 2026-08-20 |
-| Recursion | Y combinator — normal order lets it terminate, and core's `WHILE` and `DIVIDE` already commit to it                                                                                            | 2026-08-20 |
-| Strings   | List of 8-bit chars, a char being the list of its 8 bits MSB-first (Tromp's convention) — list operations work on strings unchanged; equality folds one operand into a matcher, no Y needed    | 2026-08-20 |
+| Concept   | Encoding                                                                                                                                                                                                                                                                                                                                                                     | Decided    |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Booleans  | Church (`λt.λf.t` / `λt.λf.f`)                                                                                                                                                                                                                                                                                                                                               | pending    |
+| Numbers   | Signed integers as a pair of naturals `a−b`                                                                                                                                                                                                                                                                                                                                  | 2026-08-19 |
+| Lists     | Church right fold (`[a,b] = λc n. c a (c b n)`) — `map`/`filter`/`reduce` need no Y and the trace is shaped like the data; `TAIL`/indexing pay `PREDECESSOR`'s pair-trick, `HEAD NIL` diverges                                                                                                                                                                               | 2026-08-20 |
+| Recursion | Y combinator — normal order lets it terminate, and core's `WHILE` and `DIVIDE` already commit to it                                                                                                                                                                                                                                                                          | 2026-08-20 |
+| Strings   | List of 8-bit chars, a char being the list of its 8 bits MSB-first (Tromp's convention) — list operations work on strings unchanged; equality folds one operand into a matcher, no Y needed                                                                                                                                                                                  | 2026-08-20 |
+| Objects   | Self-application (Abadi–Cardelli, untyped ς-calculus): an object is the selector tuple of its pre-methods `λs. s m₀ … m_{w−1}`, each `λself. body`, a field being a pre-method that ignores self; access is `o.i = o selᵢ o`, so `this` needs no Y and functional update gets late binding for free. Slots are positional — field names and widths resolve at transpile time | 2026-08-20 |
+
+### Planned — transpile-time boxing for dynamic values _(deferred, no tier)_
+
+Decided in principle 2026-08-20, not scheduled. When mixed-type dynamic data is
+worth supporting (heterogeneous `obj[k]`, JS coercion semantics), it will be a
+**transpiler pass** that wraps values as `PAIR tag payload` — never tagged core
+encodings. Core stays untagged and contributes only `PAIR` and the tag terms;
+the tag universe (number / boolean / string / function / undefined) is
+JavaScript's `typeof` universe, a language fact, so it lives in the transpiler.
+
+Mechanics:
+
+- `Boxed` becomes a real type in the transpiler's IR. Unification propagates
+  boxedness like any type; where a bare value meets a boxed context the pass
+  inserts the box statically (the tag is known at transpile time, so the boxed
+  value is built directly — no reduction steps spent). Bare encodings remain the
+  default everywhere else: boxing is selective, only values flowing into
+  mixed/dynamic contexts pay.
+- Every operator that accepts boxed operands needs a hand-built tag-dispatching
+  term. Unboxing happens only inside those terms, never bare — an unchecked
+  `SECOND` on a boxed value is exactly the silent garbage unification exists to
+  prevent.
+- Display-time narrowing reads the tag first, then recurses into the payload.
+
+Implications — several current rejections become valid programs for **boxed
+operands** (the static rejections below stay in force for bare ones):
+
+- `+` gains JS coercion: `true + 1` reduces to `2` (booleans coerce to 0/1 by
+  tag dispatch). String operands mean `+` must also dispatch to concatenation,
+  as in JS.
+- `==` becomes encodable — the tag makes the coercion table implementable, so
+  the "no honest encoding" rejection is superseded where boxes flow.
+- `===` on operands with different tags stops being a transpile error and
+  reduces to `FALSE` without comparing payloads, matching JS.
+- Truthiness dispatches on the tag: `!`, `&&`, `||` and `if` conditions accept
+  boxed values of any tag, including numbers as conditions.
+- `typeof` becomes implementable (read the tag).
+- `undefined` becomes encodable as its own tag, so `obj[k]` on a missing key can
+  return boxed `undefined` instead of diverging.
+
+Limits that boxing does **not** lift:
+
+- `===` between two functions is still reference equality, which has no encoding
+  — the function tag answers `FALSE` against other tags but must reject (or
+  diverge) against itself.
+- NaN / Infinity / fractions still have no encoding: `fn + 1`, `true / false`
+  and friends still reject or diverge rather than produce JS's `NaN`.
+
+Costs: every boxed value carries one extra pair layer in the diagram, and every
+dispatching operator adds tag-branch plumbing to the trace — the reason boxing
+stays selective rather than becoming the uniform representation.
 
 ### Operator decisions (JavaScript)
 

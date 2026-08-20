@@ -4,6 +4,7 @@ import type {
   IntegerEncoding,
   ListEncoding,
   NaturalEncoding,
+  ObjectEncoding,
   PairEncoding,
   StringEncoding,
 } from '../encoding';
@@ -35,6 +36,14 @@ import {
   TAIL,
 } from './lists';
 import { integers, naturals } from './numbers';
+import {
+  field,
+  fromMethods,
+  invoke,
+  readObject,
+  selector,
+  update,
+} from './objects';
 import { FIRST, fromPair, PAIR, PAIR_SHUFFLE, readPair, SECOND } from './pairs';
 import {
   CHAR_EQUALS,
@@ -96,6 +105,15 @@ const churchStrings: StringEncoding = {
   readString,
 };
 
+const churchObjects: ObjectEncoding = {
+  selector,
+  field,
+  fromMethods,
+  invoke,
+  update,
+  readObject,
+};
+
 export const churchEncoding: Encoding = {
   name: 'church',
   booleans: churchBooleans,
@@ -104,4 +122,5 @@ export const churchEncoding: Encoding = {
   pairs: churchPairs,
   lists: churchLists,
   strings: churchStrings,
+  objects: churchObjects,
 };

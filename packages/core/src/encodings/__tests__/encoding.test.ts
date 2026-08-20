@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { reduce } from '../../reduction';
-import { alphaEquivalent, App, type Term, Var } from '../../term';
+import { alphaEquivalent, App, Lam, type Term, Var } from '../../term';
 import { churchEncoding as enc } from '../church';
 
 // Conformance laws for the Encoding contract, exercised the way the
@@ -168,6 +168,25 @@ test('LENGTH and IS_EMPTY read back through the other bundles', () => {
   expect(enc.naturals.readNatural(normalForm(App(LENGTH, list)))).toBe(2);
   expect(enc.booleans.readBoolean(normalForm(App(IS_EMPTY, NIL)))).toBe(true);
   expect(enc.booleans.readBoolean(normalForm(App(IS_EMPTY, list)))).toBe(false);
+});
+
+// Object law: a method invoked through the bundle receives the object
+// as self, and an update is visible to methods written before it.
+test('objects invoke with self and update with late binding', () => {
+  const { field, fromMethods, invoke, readObject, update } = enc.objects;
+  const { ADD, fromNatural, readNatural } = enc.naturals;
+  const doubleX = Lam(
+    'self',
+    App(ADD, App(invoke(0, 2), Var(0)), App(invoke(0, 2), Var(0))),
+  );
+  const box = fromMethods([field(fromNatural(3)), doubleX]);
+  expect(readNatural(normalForm(App(invoke(1, 2), box)))).toBe(6);
+  const grown = App(update(0, 2), box, field(fromNatural(5)));
+  expect(readNatural(normalForm(App(invoke(1, 2), grown)))).toBe(10);
+  const read = readObject(normalForm(grown));
+  expect(read).not.toBeNull();
+  if (!read) return;
+  expect(read).toHaveLength(2);
 });
 
 // Nested narrowing composes: a pair of numerals reads back component by
