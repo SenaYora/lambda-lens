@@ -8,6 +8,8 @@ export interface BooleanEncoding {
   readonly OR: Term;
   readonly XOR: Term;
   readonly IF: Term;
+  readonly EQUALS: Term;
+  readonly NOT_EQUALS: Term;
   /** Builds the term for a host-language boolean. */
   fromBoolean(value: boolean): Term;
   /**
@@ -28,6 +30,8 @@ export interface NaturalEncoding {
   readonly SUBTRACT: Term;
   readonly MULTIPLY: Term;
   readonly EXPONENT: Term;
+  readonly DIVIDE: Term;
+  readonly MODULO: Term;
   readonly LESSER_OR_EQUAL: Term;
   readonly EQUALS: Term;
   readonly LESSER: Term;
@@ -51,8 +55,9 @@ export interface IntegerEncoding {
   readonly ADD: Term;
   readonly SUBTRACT: Term;
   readonly MULTIPLY: Term;
-  /** Truncating: a negative exponent leaves the integers, so it answers 1. */
   readonly EXPONENT: Term;
+  readonly DIVIDE: Term;
+  readonly MODULO: Term;
   readonly LESSER_OR_EQUAL: Term;
   readonly EQUALS: Term;
   readonly LESSER: Term;
@@ -79,17 +84,32 @@ export interface PairEncoding {
   readPair(term: Term): { readonly first: Term; readonly second: Term } | null;
 }
 
-/**
- * A complete encoding: one bundle per way of representing data as lambda
- * terms. Operators only understand data from the SAME encoding — a program
- * picks one bundle, and mixing bundles is invalid by construction. The
- * transpiler targets this interface and never imports a concrete encoding's
- * files directly.
- */
+export interface ListEncoding {
+  readonly NIL: Term;
+  readonly CONS: Term;
+  readonly IS_EMPTY: Term;
+  readonly HEAD: Term;
+  readonly TAIL: Term;
+  readonly LENGTH: Term;
+  readonly APPEND: Term;
+  readonly MAP: Term;
+  readonly FILTER: Term;
+  readonly FOLD: Term;
+  /** Builds the list VALUE directly (λc n. c a₀ (c a₁ … n) for Church) — no reduction steps spent. */
+  fromArray(items: readonly Term[]): Term;
+  /**
+   * Display-time narrowing: recognize an already-reduced term as a list.
+   * Elements come back as Terms, not values — nested narrowing (a list
+   * of numerals) composes recognizers at the display layer.
+   */
+  readList(term: Term): readonly Term[] | null;
+}
+
 export interface Encoding {
   readonly name: string;
   readonly booleans: BooleanEncoding;
   readonly naturals: NaturalEncoding;
   readonly integers: IntegerEncoding;
   readonly pairs: PairEncoding;
+  readonly lists: ListEncoding;
 }

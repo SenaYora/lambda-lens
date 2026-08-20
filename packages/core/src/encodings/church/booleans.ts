@@ -22,9 +22,6 @@ export const XOR: Term = Lam('a', 'b', App(Var(1), App(NOT, Var(0)), Var(0)));
  * IF = λcond then else. cond then else — the condition does the selecting;
  * IF just hands it the branches. "else if" is just another IF passed as the
  * else term: IF c1 a (IF c2 b c) tries c1, then c2, then falls back to c.
- * Under normal order this chains like the real construct: the selection
- * happens at the outermost redex, so untaken branches (the inner IFs
- * included) are discarded before ever being reduced.
  */
 export const IF: Term = Lam(
   'cond',
@@ -32,6 +29,16 @@ export const IF: Term = Lam(
   'else',
   App(Var(2), Var(1), Var(0)),
 );
+
+/** EQUALS = λa b. a b (NOT b) — if a, then b; else not-b */
+export const EQUALS: Term = Lam(
+  'a',
+  'b',
+  App(Var(1), Var(0), App(NOT, Var(0))),
+);
+
+/** NOT_EQUALS = λa b. a (NOT b) b — exact same behavior as XOR for booleans */
+export const NOT_EQUALS: Term = XOR;
 
 /** Builds the term for a host-language boolean. */
 export function fromBoolean(value: boolean): Term {

@@ -1,5 +1,6 @@
 import { App, Lam, type Term, Var } from '../../../term';
-import { AND, FALSE, NOT, TRUE } from '../booleans';
+import { Y } from '../../combinators';
+import { AND, FALSE, IF, NOT, TRUE } from '../booleans';
 import { FIRST, PAIR, SECOND } from '../pairs';
 
 /** Builds the Church numeral for n: λf. λx. f (f … (f x)) — n applications of f. */
@@ -139,6 +140,45 @@ export const NOT_EQUALS: Term = Lam(
   'm',
   'n',
   App(NOT, App(EQUALS, Var(1), Var(0))),
+);
+
+/**
+ * DIVIDE = Y (λself m n. IF (m < n) ZERO (SUCCESSOR (self (m − n) n))) —
+ * DIVIDE m ZERO recurses forever and the caller's step budget runs out:
+ * divergence is the calculus's honest answer to division by zero.
+ */
+export const DIVIDE: Term = App(
+  Y,
+  Lam(
+    'self',
+    'm',
+    'n',
+    App(
+      IF,
+      App(LESSER, Var(1), Var(0)),
+      ZERO,
+      App(SUCCESSOR, App(Var(2), App(SUBTRACT, Var(1), Var(0)), Var(0))),
+    ),
+  ),
+);
+
+/**
+ * MODULO = Y (λself m n. IF (m < n) m (self (m − n) n)) —
+ * Diverges on a ZERO divisor for the same reason.
+ */
+export const MODULO: Term = App(
+  Y,
+  Lam(
+    'self',
+    'm',
+    'n',
+    App(
+      IF,
+      App(LESSER, Var(1), Var(0)),
+      Var(1),
+      App(Var(2), App(SUBTRACT, Var(1), Var(0)), Var(0)),
+    ),
+  ),
 );
 
 /**

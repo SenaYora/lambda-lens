@@ -7,6 +7,7 @@ import { fromPair } from '../../pairs';
 import {
   ABSOLUTE,
   ADD,
+  DIVIDE,
   EQUALS,
   EXPONENT,
   fromInteger,
@@ -17,6 +18,7 @@ import {
   IS_ZERO,
   LESSER,
   LESSER_OR_EQUAL,
+  MODULO,
   MULTIPLY,
   NEGATE,
   NORMALIZE,
@@ -33,8 +35,13 @@ import { EIGHT, FIVE, ONE, SIX, THREE, TWO, ZERO } from '../naturals';
 // both mean 2 — so operators never require canonical inputs, and results
 // are asserted against the exact (possibly non-canonical) pair they build.
 
-function expectReduction(term: Term, expected: Term, steps: number): void {
-  const trace = reduce(term, { maxSteps: 500 });
+function expectReduction(
+  term: Term,
+  expected: Term,
+  steps: number,
+  maxSteps = 500,
+): void {
+  const trace = reduce(term, { maxSteps });
   expect(trace.outcome).toBe('normal-form');
   expect(trace.steps).toHaveLength(steps);
   expect(alphaEquivalent(trace.result, expected)).toBe(true);
@@ -176,6 +183,64 @@ test('EXPONENT iterates MULTIPLY, truncating negative exponents', () => {
     App(EXPONENT, fromInteger(2), fromInteger(-2)),
     fromPair(ONE, ZERO),
     29,
+  );
+});
+
+// Truncated division rounds toward zero, so every sign combination of
+// ±7 ÷ ±2 answers ±3 — the JS convention, where floor would give −4.
+test('DIVIDE truncates toward zero in all four sign combinations', () => {
+  expectReduction(
+    App(DIVIDE, fromInteger(7), fromInteger(2)),
+    fromPair(THREE, ZERO),
+    1252,
+    5000,
+  );
+  expectReduction(
+    App(DIVIDE, fromInteger(-7), fromInteger(2)),
+    fromPair(ZERO, THREE),
+    1316,
+    5000,
+  );
+  expectReduction(
+    App(DIVIDE, fromInteger(7), fromInteger(-2)),
+    fromPair(ZERO, THREE),
+    1276,
+    5000,
+  );
+  expectReduction(
+    App(DIVIDE, fromInteger(-7), fromInteger(-2)),
+    fromPair(THREE, ZERO),
+    1340,
+    5000,
+  );
+});
+
+// The remainder takes the dividend's sign — truncation's partner, so
+// p = q · (p ÷ q) + (p mod q) holds: −7 = 2 · (−3) + (−1).
+test('MODULO carries the dividend sign', () => {
+  expectReduction(
+    App(MODULO, fromInteger(7), fromInteger(2)),
+    fromPair(ONE, ZERO),
+    1591,
+    5000,
+  );
+  expectReduction(
+    App(MODULO, fromInteger(-7), fromInteger(2)),
+    fromPair(ZERO, ONE),
+    1658,
+    5000,
+  );
+  expectReduction(
+    App(MODULO, fromInteger(7), fromInteger(-2)),
+    fromPair(ONE, ZERO),
+    1610,
+    5000,
+  );
+  expectReduction(
+    App(MODULO, fromInteger(-7), fromInteger(-2)),
+    fromPair(ZERO, ONE),
+    1677,
+    5000,
   );
 });
 

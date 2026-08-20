@@ -6,6 +6,8 @@ import { alphaEquivalent, App, Lam, type Term, Var } from '../../../../term';
 import { FALSE, TRUE } from '../../booleans';
 import {
   ADD,
+  DIVIDE,
+  EIGHT,
   EQUALS,
   EXPONENT,
   FIVE,
@@ -15,6 +17,7 @@ import {
   IS_ZERO,
   LESSER,
   LESSER_OR_EQUAL,
+  MODULO,
   MULTIPLY,
   NINE,
   NOT_EQUALS,
@@ -35,8 +38,13 @@ import {
 
 // Comparisons pay the full pair-fold price (EQUALS 2 3 alone costs 122
 // steps), so the budget here is roomier than in the boolean suite.
-function expectReduction(term: Term, expected: Term, steps: number): void {
-  const trace = reduce(term, { maxSteps: 500 });
+function expectReduction(
+  term: Term,
+  expected: Term,
+  steps: number,
+  maxSteps = 500,
+): void {
+  const trace = reduce(term, { maxSteps });
   expect(trace.outcome).toBe('normal-form');
   expect(trace.steps).toHaveLength(steps);
   expect(alphaEquivalent(trace.result, expected)).toBe(true);
@@ -143,6 +151,32 @@ test('GREATER is strict: NOT (m ≤ n)', () => {
 test('NOT_EQUALS is NOT (EQUALS m n)', () => {
   expectReduction(App(NOT_EQUALS, TWO, THREE), TRUE, 127);
   expectReduction(App(NOT_EQUALS, TWO, TWO), FALSE, 113);
+});
+
+// The Y-loop pays LESSER + SUBTRACT per round, and both scale with the
+// dividend — 17 ÷ 2 runs nine rounds for over ten thousand steps. The
+// budgets here are sized accordingly.
+test('DIVIDE is floor division by repeated subtraction', () => {
+  expectReduction(App(DIVIDE, FIVE, THREE), ONE, 335, 1000);
+  expectReduction(App(DIVIDE, fromNatural(10), FIVE), TWO, 1534, 5000);
+  expectReduction(App(DIVIDE, fromNatural(17), TWO), EIGHT, 10259, 20000);
+  expectReduction(App(DIVIDE, TWO, FIVE), ZERO, 71);
+});
+
+test('MODULO is the same loop keeping the remainder', () => {
+  expectReduction(App(MODULO, FIVE, THREE), TWO, 474);
+  expectReduction(App(MODULO, fromNatural(17), TWO), ONE, 11883, 20000);
+  expectReduction(App(MODULO, fromNatural(10), FIVE), ZERO, 2146, 5000);
+  expectReduction(App(MODULO, TWO, FIVE), TWO, 71);
+});
+
+test('DIVIDE and MODULO by ZERO diverge: the budget runs out', () => {
+  expect(reduce(App(DIVIDE, FIVE, ZERO), { maxSteps: 500 }).outcome).toBe(
+    'budget-exhausted',
+  );
+  expect(reduce(App(MODULO, FIVE, ZERO), { maxSteps: 500 }).outcome).toBe(
+    'budget-exhausted',
+  );
 });
 
 test('readNatural counts the f-spine of a numeral', () => {

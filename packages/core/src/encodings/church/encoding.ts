@@ -2,20 +2,37 @@ import type {
   BooleanEncoding,
   Encoding,
   IntegerEncoding,
+  ListEncoding,
   NaturalEncoding,
   PairEncoding,
 } from '../encoding';
 import {
   AND,
+  EQUALS,
   FALSE,
   fromBoolean,
   IF,
   NOT,
+  NOT_EQUALS,
   OR,
   readBoolean,
   TRUE,
   XOR,
 } from './booleans';
+import {
+  APPEND,
+  CONS,
+  FILTER,
+  FOLD,
+  fromArray,
+  HEAD,
+  IS_EMPTY,
+  LENGTH,
+  MAP,
+  NIL,
+  readList,
+  TAIL,
+} from './lists';
 import { integers, naturals } from './numbers';
 import { FIRST, fromPair, PAIR, PAIR_SHUFFLE, readPair, SECOND } from './pairs';
 
@@ -27,18 +44,30 @@ const churchBooleans: BooleanEncoding = {
   OR,
   XOR,
   IF,
+  EQUALS,
+  NOT_EQUALS,
   fromBoolean,
   readBoolean,
 };
 
-// The naturals module exports exactly the interface members (the digit
-// constants ride along but the annotation narrows them away), so the
-// namespace itself is the bundle — and the conformance check.
 const churchNaturals: NaturalEncoding = naturals;
 
-// NORMALIZE rides along outside the interface: canonicity is specific to
-// the difference representation, so other integer encodings owe no no-op.
 const churchIntegers: IntegerEncoding = integers;
+
+const churchLists: ListEncoding = {
+  NIL,
+  CONS,
+  IS_EMPTY,
+  HEAD,
+  TAIL,
+  LENGTH,
+  APPEND,
+  MAP,
+  FILTER,
+  FOLD,
+  fromArray,
+  readList,
+};
 
 const churchPairs: PairEncoding = {
   PAIR,
@@ -55,4 +84,5 @@ export const churchEncoding: Encoding = {
   naturals: churchNaturals,
   integers: churchIntegers,
   pairs: churchPairs,
+  lists: churchLists,
 };

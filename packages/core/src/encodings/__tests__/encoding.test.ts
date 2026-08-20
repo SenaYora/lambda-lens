@@ -9,20 +9,27 @@ import { churchEncoding as enc } from '../church';
 // files directly. Exact step counts are pinned in the per-module suites;
 // this suite asserts the reduce-then-read-back laws.
 
-function normalForm(term: Term): Term {
-  const trace = reduce(term, { maxSteps: 500 });
+function normalForm(term: Term, maxSteps = 500): Term {
+  const trace = reduce(term, { maxSteps });
   expect(trace.outcome).toBe('normal-form');
   return trace.result;
 }
 
 test('boolean truth tables survive the fromBoolean/readBoolean roundtrip', () => {
-  const { AND, OR, fromBoolean, readBoolean } = enc.booleans;
+  const { AND, EQUALS, NOT_EQUALS, OR, fromBoolean, readBoolean } =
+    enc.booleans;
   for (const a of [true, false]) {
     for (const b of [true, false]) {
       const and = normalForm(App(AND, fromBoolean(a), fromBoolean(b)));
       expect(readBoolean(and)).toBe(a && b);
       const or = normalForm(App(OR, fromBoolean(a), fromBoolean(b)));
       expect(readBoolean(or)).toBe(a || b);
+      const equal = normalForm(App(EQUALS, fromBoolean(a), fromBoolean(b)));
+      expect(readBoolean(equal)).toBe(a === b);
+      const unequal = normalForm(
+        App(NOT_EQUALS, fromBoolean(a), fromBoolean(b)),
+      );
+      expect(readBoolean(unequal)).toBe(a !== b);
     }
   }
 });
@@ -85,6 +92,35 @@ test('integer arithmetic survives the fromInteger/readInteger roundtrip', () => 
   ).toBe(-8);
 });
 
+test('DIVIDE and MODULO read back through both number bundles', () => {
+  const { DIVIDE, MODULO, fromNatural, readNatural } = enc.naturals;
+  expect(
+    readNatural(
+      normalForm(App(DIVIDE, fromNatural(17), fromNatural(2)), 20000),
+    ),
+  ).toBe(8);
+  expect(
+    readNatural(normalForm(App(MODULO, fromNatural(5), fromNatural(3)), 1000)),
+  ).toBe(2);
+  const { fromInteger, readInteger } = enc.integers;
+  expect(
+    readInteger(
+      normalForm(
+        App(enc.integers.DIVIDE, fromInteger(-7), fromInteger(2)),
+        5000,
+      ),
+    ),
+  ).toBe(-3);
+  expect(
+    readInteger(
+      normalForm(
+        App(enc.integers.MODULO, fromInteger(-7), fromInteger(2)),
+        5000,
+      ),
+    ),
+  ).toBe(-1);
+});
+
 test('integer comparisons produce readable booleans', () => {
   const { LESSER, fromInteger } = enc.integers;
   const { readBoolean } = enc.booleans;
@@ -106,6 +142,32 @@ test('pairs built with fromPair select and read back', () => {
   if (!swapped) return;
   expect(alphaEquivalent(swapped.first, Var(1))).toBe(true);
   expect(alphaEquivalent(swapped.second, Var(0))).toBe(true);
+});
+
+test('list pipeline survives the fromArray/readList roundtrip', () => {
+  const { FILTER, FOLD, MAP, fromArray, readList } = enc.lists;
+  const { ADD, IS_ZERO, SUCCESSOR, fromNatural, readNatural } = enc.naturals;
+  const numbers = fromArray([fromNatural(0), fromNatural(1), fromNatural(2)]);
+  const mapped = readList(normalForm(App(MAP, SUCCESSOR, numbers), 2000));
+  expect(mapped).not.toBeNull();
+  if (!mapped) return;
+  expect(mapped.map(readNatural)).toEqual([1, 2, 3]);
+  const filtered = readList(normalForm(App(FILTER, IS_ZERO, numbers), 2000));
+  expect(filtered).not.toBeNull();
+  if (!filtered) return;
+  expect(filtered.map(readNatural)).toEqual([0]);
+  const summed = normalForm(App(FOLD, ADD, fromNatural(0), numbers), 2000);
+  expect(readNatural(summed)).toBe(3);
+});
+
+// Cross-type laws: LENGTH produces a numeral the natural recognizer can
+// read, IS_EMPTY a boolean the boolean recognizer can read.
+test('LENGTH and IS_EMPTY read back through the other bundles', () => {
+  const { IS_EMPTY, LENGTH, NIL, fromArray } = enc.lists;
+  const list = fromArray([Var(0), Var(1)]);
+  expect(enc.naturals.readNatural(normalForm(App(LENGTH, list)))).toBe(2);
+  expect(enc.booleans.readBoolean(normalForm(App(IS_EMPTY, NIL)))).toBe(true);
+  expect(enc.booleans.readBoolean(normalForm(App(IS_EMPTY, list)))).toBe(false);
 });
 
 // Nested narrowing composes: a pair of numerals reads back component by

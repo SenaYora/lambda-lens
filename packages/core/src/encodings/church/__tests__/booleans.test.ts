@@ -4,10 +4,12 @@ import { reduce } from '../../../reduction';
 import { alphaEquivalent, App, Lam, type Term, Var } from '../../../term';
 import {
   AND,
+  EQUALS,
   FALSE,
   fromBoolean,
   IF,
   NOT,
+  NOT_EQUALS,
   OR,
   readBoolean,
   TRUE,
@@ -68,6 +70,19 @@ test('XOR truth table', () => {
   expectReduction(App(XOR, TRUE, FALSE), TRUE, 7);
   expectReduction(App(XOR, FALSE, TRUE), TRUE, 4);
   expectReduction(App(XOR, FALSE, FALSE), FALSE, 4);
+});
+
+// EQUALS = λa b. a b (NOT b) is XNOR — XOR with the branches swapped, so
+// the NOT-b cost lands on the FALSE rows instead of the TRUE rows.
+test('EQUALS truth table', () => {
+  expectReduction(App(EQUALS, TRUE, TRUE), TRUE, 4);
+  expectReduction(App(EQUALS, TRUE, FALSE), FALSE, 4);
+  expectReduction(App(EQUALS, FALSE, TRUE), FALSE, 7);
+  expectReduction(App(EQUALS, FALSE, FALSE), TRUE, 7);
+});
+
+test('NOT_EQUALS is XOR itself — the same term, not a copy', () => {
+  expect(NOT_EQUALS).toBe(XOR);
 });
 
 test('IF selects the branch named by the condition', () => {

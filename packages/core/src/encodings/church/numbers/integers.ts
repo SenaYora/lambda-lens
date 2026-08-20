@@ -1,5 +1,5 @@
 import { App, Lam, type Term, Var } from '../../../term';
-import { IF, NOT } from '../booleans';
+import { IF, NOT, XOR } from '../booleans';
 import { fromPair, PAIR, PAIR_SHUFFLE, readPair } from '../pairs';
 import * as NATURAL from './naturals';
 import { fromNatural } from './naturals';
@@ -149,6 +149,113 @@ export const EXPONENT = Lam(
         App(NATURAL.SUBTRACT, Var(1), Var(0)),
         App(MULTIPLY, Var(3)),
         fromInteger(1),
+      ),
+    ),
+  ),
+);
+
+/**
+ * DIVIDE = λp q. (NORMALIZE p) (λa b. (NORMALIZE q) (λc d.
+ *   IF (XOR (IS_ZERO b) (IS_ZERO d))
+ *      (PAIR ZERO ((a + b) ÷ (c + d)))
+ *      (PAIR ((a + b) ÷ (c + d)) ZERO)))
+ * — divide the magnitudes, then place the sign. NORMALIZE zeroes one
+ * component, so a + b is the magnitude and a non-zero second component
+ * marks a negative; XOR of the two zero-checks is "signs differ". This
+ * is truncated division (round toward zero), the JS convention: −7 ÷ 2
+ * is −3, not floor's −4. Inherits the naturals' divergence on a zero
+ * divisor.
+ */
+export const DIVIDE = Lam(
+  'p',
+  'q',
+  App(
+    App(NORMALIZE, Var(1)),
+    Lam(
+      'a',
+      'b',
+      App(
+        App(NORMALIZE, Var(2)),
+        Lam(
+          'c',
+          'd',
+          App(
+            IF,
+            App(
+              XOR,
+              App(NATURAL.IS_ZERO, Var(2)),
+              App(NATURAL.IS_ZERO, Var(0)),
+            ),
+            App(
+              PAIR,
+              NATURAL.ZERO,
+              App(
+                NATURAL.DIVIDE,
+                App(NATURAL.ADD, Var(3), Var(2)),
+                App(NATURAL.ADD, Var(1), Var(0)),
+              ),
+            ),
+            App(
+              PAIR,
+              App(
+                NATURAL.DIVIDE,
+                App(NATURAL.ADD, Var(3), Var(2)),
+                App(NATURAL.ADD, Var(1), Var(0)),
+              ),
+              NATURAL.ZERO,
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+/**
+ * MODULO = λp q. (NORMALIZE p) (λa b. (NORMALIZE q) (λc d.
+ *   IF (IS_ZERO b)
+ *      (PAIR ((a + b) mod (c + d)) ZERO)
+ *      (PAIR ZERO ((a + b) mod (c + d)))))
+ * — the remainder of the magnitudes, carrying the dividend's sign (the
+ * JS convention, and DIVIDE's truncation partner: together they keep
+ * p = q · (p ÷ q) + (p mod q)).
+ */
+export const MODULO = Lam(
+  'p',
+  'q',
+  App(
+    App(NORMALIZE, Var(1)),
+    Lam(
+      'a',
+      'b',
+      App(
+        App(NORMALIZE, Var(2)),
+        Lam(
+          'c',
+          'd',
+          App(
+            IF,
+            App(NATURAL.IS_ZERO, Var(2)),
+            App(
+              PAIR,
+              App(
+                NATURAL.MODULO,
+                App(NATURAL.ADD, Var(3), Var(2)),
+                App(NATURAL.ADD, Var(1), Var(0)),
+              ),
+              NATURAL.ZERO,
+            ),
+            App(
+              PAIR,
+              NATURAL.ZERO,
+              App(
+                NATURAL.MODULO,
+                App(NATURAL.ADD, Var(3), Var(2)),
+                App(NATURAL.ADD, Var(1), Var(0)),
+              ),
+            ),
+          ),
+        ),
       ),
     ),
   ),
