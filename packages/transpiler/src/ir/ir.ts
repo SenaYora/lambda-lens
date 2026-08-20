@@ -76,8 +76,51 @@ export interface IrFix {
   readonly span: SourceSpan;
 }
 
+export interface IrProperty {
+  readonly name: string;
+  /** For a method, the pre-method λthis. …; for a field, the bare value. */
+  readonly value: IrNode;
+  readonly method: boolean;
+  readonly span: SourceSpan;
+}
+
+export interface IrObject {
+  readonly kind: 'object';
+  readonly properties: readonly IrProperty[];
+  readonly span: SourceSpan;
+}
+
+/** Property access by name — resolved to an IrInvoke by resolveOperators. */
+export interface IrGet {
+  readonly kind: 'get';
+  readonly object: IrNode;
+  readonly name: string;
+  readonly span: SourceSpan;
+}
+
+/** Slot-resolved property access: encodes as objects.invoke(index, width). */
+export interface IrInvoke {
+  readonly kind: 'invoke';
+  readonly object: IrNode;
+  /** Kept for display only — the encoding is positional. */
+  readonly name: string;
+  readonly index: number;
+  readonly width: number;
+  readonly span: SourceSpan;
+}
+
 export type IrNode =
-  IrVar | IrLam | IrApp | IrBool | IrInt | IrPrim | IrIf | IrFix;
+  | IrVar
+  | IrLam
+  | IrApp
+  | IrBool
+  | IrInt
+  | IrPrim
+  | IrIf
+  | IrFix
+  | IrObject
+  | IrGet
+  | IrInvoke;
 
 export function IrVar(name: string, span: SourceSpan): IrVar {
   return { kind: 'var', name, span };
@@ -119,6 +162,27 @@ export function IrFix(name: string, body: IrNode, span: SourceSpan): IrFix {
   return { kind: 'fix', name, body, span };
 }
 
+export function IrObject(
+  properties: readonly IrProperty[],
+  span: SourceSpan,
+): IrObject {
+  return { kind: 'object', properties, span };
+}
+
+export function IrGet(object: IrNode, name: string, span: SourceSpan): IrGet {
+  return { kind: 'get', object, name, span };
+}
+
+export function IrInvoke(
+  object: IrNode,
+  name: string,
+  index: number,
+  width: number,
+  span: SourceSpan,
+): IrInvoke {
+  return { kind: 'invoke', object, name, index, width, span };
+}
+
 /** Free occurrences in order of appearance; IrLam params and IrFix names bind. */
 export function freeVariables(ir: IrNode): readonly IrVar[] {
   const found: IrVar[] = [];
@@ -141,6 +205,13 @@ export function freeVariables(ir: IrNode): readonly IrVar[] {
         return;
       case 'fix':
         walk(node.body, [...bound, node.name]);
+        return;
+      case 'object':
+        for (const property of node.properties) walk(property.value, bound);
+        return;
+      case 'get':
+      case 'invoke':
+        walk(node.object, bound);
         return;
       case 'bool':
       case 'int':

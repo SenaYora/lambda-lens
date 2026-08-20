@@ -14,8 +14,26 @@ A Tromp diagram draws binding structure directly:
 - An **application** joins the two subterms with a horizontal link at the
   bottom, connecting the leftmost vertical line of each.
 
-Pick one style (Tromp documents a standard and an alternative variant), state
-the choice here, and stay consistent. Mixing variants makes diagrams unreadable.
+### Style choice: Tromp's standard variant
+
+This is the one committed style — never mix in the alternative
+(minimal-width-binder) variant:
+
+- A binder line spans the **full width of its body**, so nested binders render
+  as equal-width lines stacked one row apart.
+- The two subterms of an application are laid out side by side, **top-aligned**,
+  argument to the right, separated by one empty column.
+- The application bar sits one row below both subdiagrams and joins the **root
+  variable line** (the leftmost one) of the function to the root variable line
+  of the argument. The argument's line terminates at the bar; the function's
+  line continues downward as the root of the application.
+- The root line of the whole term extends one row past the lowest primitive —
+  the diagram's "output".
+- Free variables drop from one row above every binder.
+
+Coordinates are abstract grid units, defined in `src/layout/primitives.ts`: rows
+are `y`, variable lines sit at odd `x` (`2·column + 1`), binder lines overhang
+by one unit each side. The renderer owns the pixel scale.
 
 ## Layout
 

@@ -6,11 +6,15 @@ import {
   IrApp,
   IrBool,
   IrFix,
+  IrGet,
   IrIf,
   IrInt,
+  IrInvoke,
   IrLam,
   type IrNode,
+  IrObject,
   IrPrim,
+  type IrProperty,
   IrVar,
   type PrimOp,
 } from '../ir';
@@ -79,7 +83,7 @@ test('a binding types its variable from the initializer', () => {
   );
   expectRejected(
     bind(IrBool(true, s), compare('equals', IrVar('x', s), IrInt(1, s))),
-    '=== between a number and a boolean — always false; write false',
+    '=== between a boolean and a number — always false; write false',
   );
 });
 
@@ -140,7 +144,7 @@ test('mixed number and boolean operands are rejected, naming the answer', () => 
   );
   expectRejected(
     compare('not-equals', IrBool(true, s), IrInt(1, s)),
-    '!== between a number and a boolean — always true; write true',
+    '!== between a boolean and a number — always true; write true',
   );
 });
 
@@ -308,5 +312,157 @@ test('untypeable logical operands are rejected rather than guessed', () => {
   expectRejected(
     IrLam('a', not(IrVar('a', s)), s),
     '! on an operand of unknown type',
+  );
+});
+
+function fieldOf(name: string, value: IrNode): IrProperty {
+  return { name, value, method: false, span: s };
+}
+
+function methodOf(name: string, value: IrNode): IrProperty {
+  return { name, value, method: true, span: s };
+}
+
+// Written y-first: resolution must re-order to the canonical sorted slots.
+const pointIr = (): IrNode =>
+  IrObject([fieldOf('y', IrInt(3, s)), fieldOf('x', IrInt(2, s))], s);
+
+test('a property access resolves to an invoke on the sorted slot', () => {
+  expect(resolveOperators(IrGet(pointIr(), 'x', s))).toEqual(
+    IrInvoke(
+      IrObject([fieldOf('x', IrInt(2, s)), fieldOf('y', IrInt(3, s))], s),
+      'x',
+      0,
+      2,
+      s,
+    ),
+  );
+});
+
+test('this inside a method is typed as the object itself', () => {
+  const method = IrLam(
+    'this',
+    IrLam(
+      'a',
+      IrApp(
+        IrApp(IrPrim('add', s), IrGet(IrVar('this', s), 'x', s), s),
+        IrVar('a', s),
+        s,
+      ),
+      s,
+    ),
+    s,
+  );
+  const node = IrApp(
+    IrGet(
+      IrObject([fieldOf('x', IrInt(2, s)), methodOf('m', method)], s),
+      'm',
+      s,
+    ),
+    IrInt(1, s),
+    s,
+  );
+  const resolvedMethod = IrLam(
+    'this',
+    IrLam(
+      'a',
+      IrApp(
+        IrApp(IrPrim('add', s), IrInvoke(IrVar('this', s), 'x', 1, 2, s), s),
+        IrVar('a', s),
+        s,
+      ),
+      s,
+    ),
+    s,
+  );
+  expect(resolveOperators(node)).toEqual(
+    IrApp(
+      IrInvoke(
+        IrObject([methodOf('m', resolvedMethod), fieldOf('x', IrInt(2, s))], s),
+        'm',
+        0,
+        2,
+        s,
+      ),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('a call site shapes the object parameter it accesses', () => {
+  const node = IrApp(IrLam('o', IrGet(IrVar('o', s), 'x', s), s), pointIr(), s);
+  expect(resolveOperators(node)).toEqual(
+    IrApp(
+      IrLam('o', IrInvoke(IrVar('o', s), 'x', 0, 2, s), s),
+      IrObject([fieldOf('x', IrInt(2, s)), fieldOf('y', IrInt(3, s))], s),
+      s,
+    ),
+  );
+});
+
+test('property access on a non-object is rejected', () => {
+  expectRejected(IrGet(IrInt(1, s), 'x', s), '.x on a number');
+});
+
+test('a property the shape lacks is rejected, naming the shape', () => {
+  expectRejected(
+    IrGet(pointIr(), 'z', s),
+    '.z does not exist on an object { x, y }',
+  );
+});
+
+test('access on an object no literal ever shapes is rejected', () => {
+  expectRejected(
+    IrLam('o', IrGet(IrVar('o', s), 'x', s), s),
+    '.x on an object of unknown shape',
+  );
+});
+
+test('one function used at two different shapes is rejected', () => {
+  const call = (argument: IrNode): IrNode => IrApp(IrVar('f', s), argument, s);
+  const node = IrApp(
+    IrLam(
+      'f',
+      IrApp(
+        IrApp(
+          IrPrim('add', s),
+          call(IrObject([fieldOf('x', IrInt(1, s))], s)),
+          s,
+        ),
+        call(pointIr()),
+        s,
+      ),
+      s,
+    ),
+    IrLam('o', IrGet(IrVar('o', s), 'x', s), s),
+    s,
+  );
+  expectRejected(node, 'type mismatch: an object { x } vs an object { x, y }');
+});
+
+test('equality and truthiness on objects are rejected', () => {
+  expectRejected(
+    compare('equals', pointIr(), pointIr()),
+    '=== on an object — reference equality has no encoding',
+  );
+  expectRejected(
+    compare('equals', pointIr(), IrInt(1, s)),
+    '=== on an object — reference equality has no encoding',
+  );
+  expectRejected(
+    compare('and', pointIr(), pointIr()),
+    '&& on an object — an object is always truthy; write the right operand',
+  );
+  expectRejected(
+    not(pointIr()),
+    '! on an object — an object is always truthy; write false',
+  );
+});
+
+test('an object as a condition is rejected', () => {
+  expectRejected(
+    IrIf(pointIr(), IrInt(1, s), IrInt(2, s), s),
+    'a condition must be a boolean — got an object { x, y }',
   );
 });

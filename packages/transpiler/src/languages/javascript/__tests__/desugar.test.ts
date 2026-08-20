@@ -5,10 +5,12 @@ import {
   IrApp,
   IrBool,
   IrFix,
+  IrGet,
   IrIf,
   IrInt,
   IrLam,
   type IrNode,
+  IrObject,
   IrPrim,
   IrVar,
   type PrimOp,
@@ -57,6 +59,29 @@ function withoutSpans(node: IrNode): unknown {
         kind: node.kind,
         name: node.name,
         body: withoutSpans(node.body),
+      };
+    case 'object':
+      return {
+        kind: node.kind,
+        properties: node.properties.map(property => ({
+          name: property.name,
+          method: property.method,
+          value: withoutSpans(property.value),
+        })),
+      };
+    case 'get':
+      return {
+        kind: node.kind,
+        object: withoutSpans(node.object),
+        name: node.name,
+      };
+    case 'invoke':
+      return {
+        kind: node.kind,
+        object: withoutSpans(node.object),
+        name: node.name,
+        index: node.index,
+        width: node.width,
       };
   }
 }
@@ -243,6 +268,97 @@ test('a parameter shadowing the function name suppresses the fix', () => {
   );
 });
 
+test('an object literal desugars to an object node in source order', () => {
+  expectIr(
+    '({ y: 3, x: 2 })',
+    IrObject(
+      [
+        { name: 'y', value: IrInt(3, s), method: false, span: s },
+        { name: 'x', value: IrInt(2, s), method: false, span: s },
+      ],
+      s,
+    ),
+  );
+});
+
+test('a shorthand property desugars to the variable it names', () => {
+  expectIr(
+    'const x = 1; ({ x })',
+    IrApp(
+      IrLam(
+        'x',
+        IrObject(
+          [{ name: 'x', value: IrVar('x', s), method: false, span: s }],
+          s,
+        ),
+        s,
+      ),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('a shorthand method desugars to a pre-method λthis, and this to its variable', () => {
+  expectIr(
+    '({ x: 2, scale(k) { return this.x * k } })',
+    IrObject(
+      [
+        { name: 'x', value: IrInt(2, s), method: false, span: s },
+        {
+          name: 'scale',
+          value: IrLam(
+            'this',
+            IrLam(
+              'k',
+              IrApp(
+                IrApp(
+                  IrPrim('multiply', s),
+                  IrGet(IrVar('this', s), 'x', s),
+                  s,
+                ),
+                IrVar('k', s),
+                s,
+              ),
+              s,
+            ),
+            s,
+          ),
+          method: true,
+          span: s,
+        },
+      ],
+      s,
+    ),
+  );
+});
+
+test('an arrow property does not bind this', () => {
+  expectIr(
+    '({ f: (a) => this })',
+    IrObject(
+      [
+        {
+          name: 'f',
+          value: IrLam('a', IrVar('this', s), s),
+          method: false,
+          span: s,
+        },
+      ],
+      s,
+    ),
+  );
+});
+
+test('member access desugars to a get node', () => {
+  expectIr('p.x', IrGet(IrVar('p', s), 'x', s));
+  expectIr('p.x.y', IrGet(IrGet(IrVar('p', s), 'x', s), 'y', s));
+});
+
+test('a method call is a get applied to its arguments', () => {
+  expectIr('p.m(1)', IrApp(IrGet(IrVar('p', s), 'm', s), IrInt(1, s), s));
+});
+
 test('an identifier carries its exact span', () => {
   expect(desugar('foo').span).toEqual({ start: 0, end: 3 });
 });
@@ -288,9 +404,8 @@ const unsupported: readonly (readonly [string, string, string?])[] = [
   ['"str"', 'string literal'],
   ['null', 'null'],
   ['[]', 'ArrayExpression'],
-  ['({})', 'ObjectExpression'],
-  ['x.y', 'MemberExpression'],
   ['x = 1', 'AssignmentExpression'],
+  ['x.y = 1', 'AssignmentExpression'],
   ['x++', 'UpdateExpression'],
   ['() => 1', 'zero-parameter function'],
   ['function f() { return 1 } f(1)', 'zero-parameter function'],
@@ -320,6 +435,21 @@ const unsupported: readonly (readonly [string, string, string?])[] = [
   ['if (x) y;', 'IfStatement'],
   ['while (x) {}', 'WhileStatement'],
   ['typeof x', 'unary typeof'],
+  ['({ ...o })', 'object spread', '...o'],
+  ['({ [k]: 1 })', 'non-identifier property key', 'k'],
+  ["({ 'a': 1 })", 'non-identifier property key', "'a'"],
+  ['({ get x() { return 1 } })', 'getter property'],
+  ['({ set x(v) { return v } })', 'setter property'],
+  ['({ a: 1, a: 2 })', 'duplicate property a', 'a: 2'],
+  ['({ m() { return 1 } })', 'zero-parameter method', 'm() { return 1 }'],
+  ['({ async m(a) { return a } })', 'async method'],
+  ['({ *m(a) { yield a } })', 'generator method'],
+  [
+    '({ f: function (a) { return a } })',
+    'function expression — use an arrow function or a shorthand method',
+  ],
+  ['o?.x', 'optional chaining'],
+  ['o[k]', 'computed property access — property names must be static'],
 ];
 
 for (const [source, construct, spanText] of unsupported) {

@@ -146,3 +146,32 @@ stays selective rather than becoming the uniform representation.
   "no answer".
 - `**` is kept with a caveat: core `EXPONENT` answers 1 for a negative exponent
   where JS produces a fraction.
+
+### Object decisions (JavaScript) _(2026-08-20)_
+
+Object literals, static field access and shorthand methods transpile; the
+encoding is the self-application row above. The rules:
+
+- **Shapes are transpile-time facts.** Every `.name` is resolved to a slot
+  (index, width) by the same type unification that dispatches operators; an
+  object's shape is a closed record type, so two shapes unify only if they have
+  exactly the same property set — one function used at `{ x }` and `{ x, y }` is
+  rejected, like one `===` used at two types. Access on a value no literal ever
+  shapes, and access to a property the shape lacks, are rejected with the shape
+  named.
+- **Slot order is canonical**: property names sorted (code-unit order), not
+  source order — so `{ x: 1, y: 2 }` and `{ y: 2, x: 1 }` are the same layout
+  and interchange freely.
+- **`this` binds only in a shorthand method** (`m(a) { … }`), desugared as the
+  pre-method's own parameter; an arrow property keeps the enclosing method's
+  `this`, JS's lexical rule for free. `this` outside any method is rejected.
+- **Zero-parameter methods are rejected** (as zero-parameter functions are
+  everywhere). With ≥1 parameter, `o.m` is the method with `this` already bound
+  and `o.m(x)` matches JS exactly. Caveat: extracting a method
+  (`const g = o.m; g(1)`) also keeps `this` bound, where JS would lose it and
+  throw — the working JS program matches, the crashing one gets a value.
+- **Rejected with diagnostics**: computed access `o[k]` (names must be static),
+  object spread, getters/setters, duplicate keys, non-identifier keys, optional
+  chaining, `===` on objects (reference equality has no encoding) and objects as
+  `&&` / `||` / `!` operands or conditions (an object is always truthy — write
+  the answer directly).

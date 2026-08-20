@@ -3,9 +3,12 @@ import type { SourceSpan } from '../provenance';
 import {
   IrApp,
   IrFix,
+  type IrGet,
   IrIf,
+  IrInvoke,
   IrLam,
   type IrNode,
+  IrObject,
   IrPrim,
   type PrimOp,
 } from './ir';
@@ -14,6 +17,7 @@ type Type =
   | { readonly kind: 'integer' }
   | { readonly kind: 'boolean' }
   | { readonly kind: 'arrow'; readonly param: Type; readonly result: Type }
+  | { readonly kind: 'record'; readonly fields: ReadonlyMap<string, Type> }
   | { readonly kind: 'variable'; binding: Type | null };
 
 const INTEGER: Type = { kind: 'integer' };
@@ -70,18 +74,41 @@ function unify(a: Type, b: Type, seen: Map<Type, Set<Type>> = new Map()): void {
     unify(left.result, right.result, seen);
     return;
   }
+  // Records are closed: same property set or nothing — a slot term is
+  // built for one exact layout, so "same fields plus one more" is a
+  // different shape, not a subtype.
+  if (left.kind === 'record' && right.kind === 'record') {
+    const matched = seen.get(left) ?? new Set<Type>();
+    if (matched.has(right)) return;
+    matched.add(right);
+    seen.set(left, matched);
+    if (left.fields.size !== right.fields.size) {
+      throw new TypeConflict(left, right);
+    }
+    for (const [name, field] of left.fields) {
+      const other = right.fields.get(name);
+      if (!other) throw new TypeConflict(left, right);
+      unify(field, other, seen);
+    }
+    return;
+  }
   if (left.kind === right.kind) return;
   throw new TypeConflict(left, right);
 }
 
 function describe(type: Type): string {
-  switch (resolve(type).kind) {
+  const resolved = resolve(type);
+  switch (resolved.kind) {
     case 'integer':
       return 'a number';
     case 'boolean':
       return 'a boolean';
     case 'arrow':
       return 'a function';
+    case 'record':
+      return resolved.fields.size === 0
+        ? 'an empty object'
+        : `an object { ${[...resolved.fields.keys()].join(', ')} }`;
     case 'variable':
       return 'an unknown';
   }
@@ -164,8 +191,19 @@ interface OperandUse {
   readonly span: SourceSpan;
 }
 
+interface PropertyUse {
+  readonly node: IrGet;
+  readonly object: Type;
+  readonly result: Type;
+}
+
 interface Context {
   readonly uses: Map<IrPrim, OperandUse>;
+  readonly gets: PropertyUse[];
+  readonly slots: Map<
+    IrGet,
+    { readonly index: number; readonly width: number }
+  >;
   readonly free: Map<string, Type>;
 }
 
@@ -189,9 +227,15 @@ function rejectedOperands(
         span,
       );
     }
+    if (resolve(left).kind === 'record' || resolve(right).kind === 'record') {
+      return new UnsupportedConstructError(
+        `${operator} on an object — reference equality has no encoding`,
+        span,
+      );
+    }
     const answer = op === 'equals' ? 'false' : 'true';
     return new UnsupportedConstructError(
-      `${operator} between a number and a boolean — always ${answer}; write ${answer}`,
+      `${operator} between ${describe(left)} and ${describe(right)} — always ${answer}; write ${answer}`,
       span,
     );
   }
@@ -238,6 +282,50 @@ function infer(node: IrNode, env: Environment, ctx: Context): Type {
       unifyOrReject(self, body, node.span);
       return body;
     }
+    case 'object': {
+      // Slot order is canonical — property names sorted — so two literals
+      // with the same shape agree on every slot index regardless of the
+      // order the source wrote them in.
+      const fields = new Map<string, Type>();
+      for (const name of node.properties.map(p => p.name).sort()) {
+        if (fields.has(name)) {
+          throw new UnsupportedConstructError(
+            `duplicate property ${name}`,
+            node.span,
+          );
+        }
+        fields.set(name, variable());
+      }
+      const record: Type = { kind: 'record', fields };
+      for (const property of node.properties) {
+        const slot = fields.get(property.name);
+        if (!slot) throw new Error('property vanished from its own record');
+        if (property.method) {
+          if (property.value.kind !== 'lam') {
+            throw new Error('a method property must be a this-lambda');
+          }
+          // The slot holds what invocation answers: the pre-method's body
+          // with `this` typed as the record itself — recursive, which the
+          // missing occurs check permits by design.
+          unifyOrReject(
+            slot,
+            infer(property.value.body, extend(env, 'this', record), ctx),
+            property.span,
+          );
+        } else {
+          unifyOrReject(slot, infer(property.value, env, ctx), property.span);
+        }
+      }
+      return record;
+    }
+    case 'get': {
+      const object = infer(node.object, env, ctx);
+      const result = variable();
+      ctx.gets.push({ node, object, result });
+      return result;
+    }
+    case 'invoke':
+      throw new Error('invoke appears only after resolution');
     case 'if': {
       const condition = infer(node.condition, env, ctx);
       try {
@@ -300,34 +388,75 @@ const TARGETS: Record<
     readonly integer: PrimOp;
     readonly boolean: PrimOp;
     readonly onFunction: string;
+    readonly onObject: string;
   }
 > = {
   equals: {
     integer: 'equals',
     boolean: 'boolean-equals',
     onFunction: 'reference equality has no encoding',
+    onObject: 'reference equality has no encoding',
   },
   'not-equals': {
     integer: 'not-equals',
     boolean: 'boolean-not-equals',
     onFunction: 'reference equality has no encoding',
+    onObject: 'reference equality has no encoding',
   },
   and: {
     integer: 'integer-and',
     boolean: 'and',
     onFunction: 'a function is always truthy; write the right operand',
+    onObject: 'an object is always truthy; write the right operand',
   },
   or: {
     integer: 'integer-or',
     boolean: 'or',
     onFunction: 'a function is always truthy; write the left operand',
+    onObject: 'an object is always truthy; write the left operand',
   },
   not: {
     integer: 'integer-not',
     boolean: 'not',
     onFunction: 'a function is always truthy; write false',
+    onObject: 'an object is always truthy; write false',
   },
 };
+
+/**
+ * Property accesses resolve after inference, when every object's shape
+ * has been pinned down by the literals that flowed into it. Recorded
+ * order is innermost-first (infer visits the object before returning the
+ * access), so a chain like o.a.b resolves a's field type before b needs
+ * it. The slot is the property's position among the sorted names — the
+ * same canonical order the object literal encodes.
+ */
+function resolveProperties(ctx: Context): void {
+  for (const { node, object, result } of ctx.gets) {
+    const objType = resolve(object);
+    if (objType.kind !== 'record') {
+      throw new UnsupportedConstructError(
+        objType.kind === 'variable'
+          ? `.${node.name} on an object of unknown shape`
+          : `.${node.name} on ${describe(objType)}`,
+        node.span,
+      );
+    }
+    const field = objType.fields.get(node.name);
+    if (!field) {
+      throw new UnsupportedConstructError(
+        `.${node.name} does not exist on ${describe(objType)}`,
+        node.span,
+      );
+    }
+    unifyOrReject(field, result, node.span);
+    const names = [...objType.fields.keys()];
+    ctx.slots.set(node, {
+      index: names.indexOf(node.name),
+      width: names.length,
+    });
+  }
+}
 
 function dispatch(prim: IrPrim, op: DispatchedOp, ctx: Context): PrimOp {
   const use = ctx.uses.get(prim);
@@ -342,6 +471,11 @@ function dispatch(prim: IrPrim, op: DispatchedOp, ctx: Context): PrimOp {
     case 'arrow':
       throw new UnsupportedConstructError(
         `${operator} on a function — ${target.onFunction}`,
+        use.span,
+      );
+    case 'record':
+      throw new UnsupportedConstructError(
+        `${operator} on an object — ${target.onObject}`,
         use.span,
       );
     case 'variable':
@@ -372,10 +506,26 @@ function dispatch(prim: IrPrim, op: DispatchedOp, ctx: Context): PrimOp {
  * logical operators collapse to a constant — write it directly), operands
  * no use ever pins down, and type conflicts anywhere else (`1 + true`),
  * which JS resolves by coercion.
+ *
+ * The same inference resolves property access: an object literal's shape
+ * is a closed record type, unification pins the shape of every value a
+ * `.name` is asked of, and each IrGet is rewritten to a slot-addressed
+ * IrInvoke — index and width, name kept only for display. Object
+ * literals come back with their properties in canonical slot order
+ * (names sorted). Rejected: access on a value no literal ever shapes,
+ * access on a non-object, a property the shape lacks, one term used at
+ * two different shapes, and `===` / `!` / `&&` / `||` on objects
+ * (reference equality has no encoding; an object is always truthy).
  */
 export function resolveOperators(ir: IrNode): IrNode {
-  const ctx: Context = { uses: new Map(), free: new Map() };
+  const ctx: Context = {
+    uses: new Map(),
+    gets: [],
+    slots: new Map(),
+    free: new Map(),
+  };
   infer(ir, new Map(), ctx);
+  resolveProperties(ctx);
   const rebuild = (node: IrNode): IrNode => {
     switch (node.kind) {
       case 'var':
@@ -399,6 +549,35 @@ export function resolveOperators(ir: IrNode): IrNode {
         );
       case 'app':
         return IrApp(rebuild(node.fn), rebuild(node.arg), node.span);
+      case 'object':
+        return IrObject(
+          [...node.properties]
+            .sort((a, b) => (a.name < b.name ? -1 : 1))
+            .map(property => ({
+              ...property,
+              value: rebuild(property.value),
+            })),
+          node.span,
+        );
+      case 'get': {
+        const slot = ctx.slots.get(node);
+        if (!slot) throw new Error('property access was never inferred');
+        return IrInvoke(
+          rebuild(node.object),
+          node.name,
+          slot.index,
+          slot.width,
+          node.span,
+        );
+      }
+      case 'invoke':
+        return IrInvoke(
+          rebuild(node.object),
+          node.name,
+          node.index,
+          node.width,
+          node.span,
+        );
     }
   };
   return rebuild(ir);

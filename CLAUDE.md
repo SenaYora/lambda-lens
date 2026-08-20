@@ -56,9 +56,9 @@ once at the root for every package. `npm run fmt` writes, `npm run fmt:check` is
 the CI gate.
 
 > Status: npm workspace, Prettier, ESLint, TypeScript, Vite and Vitest are set
-> up at the root (`npm run lint` / `typecheck` / `test`). `packages/core` is
-> scaffolded; the other packages are not yet. Say so rather than inventing
-> commands that don't run.
+> up at the root (`npm run lint` / `typecheck` / `test`). `packages/core`,
+> `packages/transpiler` and `packages/diagram` are scaffolded; `packages/app` is
+> not yet. Say so rather than inventing commands that don't run.
 >
 > Internal packages ship no build step: they export TypeScript source directly
 > via their `exports` map, compiled on the fly by Vite/Vitest in the consumer.

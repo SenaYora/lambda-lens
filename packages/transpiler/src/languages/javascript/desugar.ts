@@ -4,6 +4,7 @@ import type {
   FunctionDeclaration,
   Identifier,
   ModuleDeclaration,
+  ObjectExpression,
   Pattern,
   Program,
   Statement,
@@ -16,11 +17,14 @@ import {
   IrApp,
   IrBool,
   IrFix,
+  IrGet,
   IrIf,
   IrInt,
   IrLam,
   type IrNode,
+  IrObject,
   IrPrim,
+  type IrProperty,
   IrVar,
   type PrimOp,
 } from '../../ir';
@@ -341,7 +345,115 @@ function desugarExpression(node: Expression): IrNode {
         desugarExpression(node.alternate),
         span,
       );
+    // `this` desugars to a plain variable; only a shorthand method binds
+    // it (via its λthis pre-method), so an arrow keeps the enclosing
+    // method's `this` — JS's lexical rule for free. A `this` no method
+    // encloses stays free and is rejected after desugaring.
+    case 'ThisExpression':
+      return IrVar('this', span);
+    case 'ChainExpression':
+      throw new UnsupportedConstructError('optional chaining', span);
+    case 'ObjectExpression':
+      return desugarObject(node);
+    case 'MemberExpression': {
+      if (node.optional) {
+        throw new UnsupportedConstructError('optional member access', span);
+      }
+      if (node.object.type === 'Super') {
+        throw new UnsupportedConstructError('super', span);
+      }
+      if (node.computed) {
+        throw new UnsupportedConstructError(
+          'computed property access — property names must be static',
+          span,
+        );
+      }
+      if (node.property.type !== 'Identifier') {
+        throw new UnsupportedConstructError(
+          'private field',
+          spanOf(node.property),
+        );
+      }
+      return IrGet(desugarExpression(node.object), node.property.name, span);
+    }
     default:
       throw new UnsupportedConstructError(node.type, span);
   }
+}
+
+function desugarObject(node: ObjectExpression): IrNode {
+  const properties: IrProperty[] = [];
+  const seen = new Set<string>();
+  for (const property of node.properties) {
+    if (property.type === 'SpreadElement') {
+      throw new UnsupportedConstructError('object spread', spanOf(property));
+    }
+    if (property.kind !== 'init') {
+      throw new UnsupportedConstructError(
+        `${property.kind === 'get' ? 'getter' : 'setter'} property`,
+        spanOf(property),
+      );
+    }
+    if (property.computed || property.key.type !== 'Identifier') {
+      throw new UnsupportedConstructError(
+        'non-identifier property key',
+        spanOf(property.key),
+      );
+    }
+    const name = property.key.name;
+    if (seen.has(name)) {
+      throw new UnsupportedConstructError(
+        `duplicate property ${name}`,
+        spanOf(property),
+      );
+    }
+    seen.add(name);
+    const propertySpan = spanOf(property);
+    if (property.method) {
+      if (property.value.type !== 'FunctionExpression') {
+        throw new UnsupportedConstructError(
+          property.value.type,
+          spanOf(property.value),
+        );
+      }
+      if (property.value.async) {
+        throw new UnsupportedConstructError('async method', propertySpan);
+      }
+      if (property.value.generator) {
+        throw new UnsupportedConstructError('generator method', propertySpan);
+      }
+      if (property.value.params.length === 0) {
+        throw new UnsupportedConstructError(
+          'zero-parameter method',
+          propertySpan,
+        );
+      }
+      const fn = desugarFunctionLike(
+        property.value.params,
+        property.value.body,
+        propertySpan,
+      );
+      properties.push({
+        name,
+        value: IrLam('this', fn, propertySpan),
+        method: true,
+        span: propertySpan,
+      });
+      continue;
+    }
+    const { value } = property;
+    if (value.type === 'FunctionExpression') {
+      throw new UnsupportedConstructError(
+        'function expression — use an arrow function or a shorthand method',
+        spanOf(value),
+      );
+    }
+    properties.push({
+      name,
+      value: desugarExpression(value),
+      method: false,
+      span: propertySpan,
+    });
+  }
+  return IrObject(properties, spanOf(node));
 }
