@@ -1,6 +1,5 @@
 {
   "plugins": ["@trivago/prettier-plugin-sort-imports"],
-
   "arrowParens": "avoid",
   "bracketSpacing": true,
   "endOfLine": "lf",
@@ -17,8 +16,12 @@
   "tabWidth": 2,
   "trailingComma": "all",
   "useTabs": false,
-
-  "importOrder": ["<THIRD_PARTY_MODULES>", "^@lambda-lens/(.*)$", "^[./]"],
+  "importOrder": [
+    "<THIRD_PARTY_MODULES>",
+    "^@lambda-lens/(.*)$",
+    "^@/(.*)$",
+    "^[./]"
+  ],
   "importOrderSeparation": true,
   "importOrderSortSpecifiers": true,
   "importOrderCaseInsensitive": true,

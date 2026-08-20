@@ -1,0 +1,20 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+.radix-themes {
+  --tromp-binder: var(--gray-12);
+  --tromp-var: var(--gray-12);
+  --tromp-app: var(--gray-12);
+  --tromp-redex: var(--tomato-9);
+}
