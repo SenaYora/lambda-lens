@@ -109,6 +109,15 @@ export interface IrInvoke {
   readonly span: SourceSpan;
 }
 
+/** Encodes as WHILE condition body state — condition and body are λstate. */
+export interface IrWhile {
+  readonly kind: 'while';
+  readonly condition: IrNode;
+  readonly body: IrNode;
+  readonly state: IrNode;
+  readonly span: SourceSpan;
+}
+
 export type IrNode =
   | IrVar
   | IrLam
@@ -120,7 +129,8 @@ export type IrNode =
   | IrFix
   | IrObject
   | IrGet
-  | IrInvoke;
+  | IrInvoke
+  | IrWhile;
 
 export function IrVar(name: string, span: SourceSpan): IrVar {
   return { kind: 'var', name, span };
@@ -183,6 +193,15 @@ export function IrInvoke(
   return { kind: 'invoke', object, name, index, width, span };
 }
 
+export function IrWhile(
+  condition: IrNode,
+  body: IrNode,
+  state: IrNode,
+  span: SourceSpan,
+): IrWhile {
+  return { kind: 'while', condition, body, state, span };
+}
+
 /** Free occurrences in order of appearance; IrLam params and IrFix names bind. */
 export function freeVariables(ir: IrNode): readonly IrVar[] {
   const found: IrVar[] = [];
@@ -212,6 +231,11 @@ export function freeVariables(ir: IrNode): readonly IrVar[] {
       case 'get':
       case 'invoke':
         walk(node.object, bound);
+        return;
+      case 'while':
+        walk(node.condition, bound);
+        walk(node.body, bound);
+        walk(node.state, bound);
         return;
       case 'bool':
       case 'int':

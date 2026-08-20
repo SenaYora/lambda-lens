@@ -388,3 +388,65 @@ test('object equality is rejected — reference equality has no encoding', () =>
     },
   });
 });
+
+test('a while over one variable reduces to its final value', () => {
+  const result = javascriptToTerm('let i = 0; while (i < 3) { i = i + 1 } i');
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 500_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.integers.readInteger(trace.result)).toBe(3);
+});
+
+test('a while over two variables computes 2 + 3 by countdown', () => {
+  const result = javascriptToTerm(
+    'let a = 2; let b = 3; while (b !== 0) { a = a + 1; b = b - 1 } a',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 500_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.integers.readInteger(trace.result)).toBe(5);
+});
+
+test('a while condition that never turns false exhausts the budget', () => {
+  const result = javascriptToTerm('let i = 0; while (0 < 1) { i = i + 1 } i');
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 2000 });
+  expect(trace.outcome).toBe('budget-exhausted');
+});
+
+test('a while condition that is a number is rejected', () => {
+  const result = javascriptToIr('let x = 1; while (x) { x = x - 1 } x');
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'unsupported-construct',
+      construct: 'a condition must be a boolean — got a number',
+    },
+  });
+});
+
+test('a while body that changes a variable to another type is rejected', () => {
+  const result = javascriptToIr('let x = 1; while (x < 3) { x = true } x');
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.error.kind).toBe('unsupported-construct');
+});
+
+// The construct the "assign a ternary instead" diagnostic points at,
+// exercised end to end: a branching loop body written as one assignment.
+// n stays tiny on purpose: each iteration re-derives the unreduced state
+// chain under normal order, so division-heavy loops grow steeply — n = 4
+// is ~7k steps where n = 6 is out of reach for a unit test.
+test('collatz of 4 counts its 2 steps with a ternary assignment', () => {
+  const result = javascriptToTerm(
+    'let n = 4; let steps = 0; while (n !== 1) { n = n % 2 === 0 ? n / 2 : 3 * n + 1; steps = steps + 1 } steps',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 100_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.integers.readInteger(trace.result)).toBe(2);
+});

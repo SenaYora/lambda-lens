@@ -1,5 +1,6 @@
 import { javascript } from '@codemirror/lang-javascript';
 import CodeMirror from '@uiw/react-codemirror';
+import type { CSSProperties } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
 
 import {
@@ -13,9 +14,15 @@ const extensions = [javascript()];
 
 type SourceViewProps = {
   appearance: 'light' | 'dark';
+  className?: string;
+  style?: CSSProperties;
 };
 
-export const SourceView = ({ appearance }: SourceViewProps) => {
+export const SourceView = ({
+  appearance,
+  className,
+  style,
+}: SourceViewProps) => {
   const dispatch = useAppDispatch();
   const text = useAppSelector(selectSourceText);
 
@@ -31,7 +38,8 @@ export const SourceView = ({ appearance }: SourceViewProps) => {
       extensions={extensions}
       theme={appearance}
       height="100%"
-      style={{ height: '100%', fontSize: '0.875rem' }}
+      className={className}
+      style={{ height: '100%', fontSize: '0.875rem', ...style }}
     />
   );
 };

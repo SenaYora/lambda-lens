@@ -1,5 +1,6 @@
 import type {
   BooleanEncoding,
+  ControlEncoding,
   Encoding,
   IntegerEncoding,
   ListEncoding,
@@ -21,6 +22,7 @@ import {
   TRUE,
   XOR,
 } from './booleans';
+import { WHILE } from './control';
 import {
   APPEND,
   CONS,
@@ -105,6 +107,10 @@ const churchStrings: StringEncoding = {
   readString,
 };
 
+const churchControl: ControlEncoding = {
+  WHILE,
+};
+
 const churchObjects: ObjectEncoding = {
   selector,
   field,
@@ -123,4 +129,5 @@ export const churchEncoding: Encoding = {
   lists: churchLists,
   strings: churchStrings,
   objects: churchObjects,
+  control: churchControl,
 };

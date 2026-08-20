@@ -12,7 +12,9 @@ import {
   type IrNode,
   IrObject,
   IrPrim,
+  type IrProperty,
   IrVar,
+  IrWhile,
   type PrimOp,
 } from '../../../ir';
 import { desugarProgram } from '../desugar';
@@ -82,6 +84,13 @@ function withoutSpans(node: IrNode): unknown {
         name: node.name,
         index: node.index,
         width: node.width,
+      };
+    case 'while':
+      return {
+        kind: node.kind,
+        condition: withoutSpans(node.condition),
+        body: withoutSpans(node.body),
+        state: withoutSpans(node.state),
       };
   }
 }
@@ -395,18 +404,208 @@ test('a curried call spans grow argument by argument', () => {
   expect(ir.fn.span).toEqual({ start: 0, end: source.indexOf('a') + 1 });
 });
 
+const binary = (op: PrimOp, left: IrNode, right: IrNode): IrNode =>
+  IrApp(IrApp(IrPrim(op, s), left, s), right, s);
+
+test('let binds like const', () => {
+  expectIr('let x = 1; x', IrApp(IrLam('x', IrVar('x', s), s), IrInt(1, s), s));
+});
+
+test('an assignment statement rebinds for the statements after it', () => {
+  expectIr(
+    'let x = 1; x = 2; x',
+    IrApp(
+      IrLam('x', IrApp(IrLam('x', IrVar('x', s), s), IrInt(2, s), s), s),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('compound assignment and update expand to their operator', () => {
+  const rebound = (value: IrNode): IrNode =>
+    IrApp(
+      IrLam('x', IrApp(IrLam('x', IrVar('x', s), s), value, s), s),
+      IrInt(1, s),
+      s,
+    );
+  expectIr(
+    'let x = 1; x += 2; x',
+    rebound(binary('add', IrVar('x', s), IrInt(2, s))),
+  );
+  expectIr(
+    'let x = 1; x++; x',
+    rebound(binary('add', IrVar('x', s), IrInt(1, s))),
+  );
+  expectIr(
+    'let x = 1; x--; x',
+    rebound(binary('subtract', IrVar('x', s), IrInt(1, s))),
+  );
+});
+
+test('a while over one assigned variable threads it bare', () => {
+  expectIr(
+    'let i = 0; while (i < 2) { i = i + 1 } i',
+    IrApp(
+      IrLam(
+        'i',
+        IrApp(
+          IrLam('i', IrVar('i', s), s),
+          IrWhile(
+            IrLam('i', binary('lesser', IrVar('i', s), IrInt(2, s)), s),
+            IrLam(
+              'i',
+              IrApp(
+                IrLam('i', IrVar('i', s), s),
+                binary('add', IrVar('i', s), IrInt(1, s)),
+                s,
+              ),
+              s,
+            ),
+            IrVar('i', s),
+            s,
+          ),
+          s,
+        ),
+        s,
+      ),
+      IrInt(0, s),
+      s,
+    ),
+  );
+});
+
+test('a while over two assigned variables threads them as a record', () => {
+  const property = (name: string): IrProperty => ({
+    name,
+    value: IrVar(name, s),
+    method: false,
+    span: s,
+  });
+  const pack = IrObject([property('a'), property('b')], s);
+  const unpack = (inner: IrNode): IrNode =>
+    IrApp(
+      IrLam(
+        'a',
+        IrApp(IrLam('b', inner, s), IrGet(IrVar('#state', s), 'b', s), s),
+        s,
+      ),
+      IrGet(IrVar('#state', s), 'a', s),
+      s,
+    );
+  const bodyChain = IrApp(
+    IrLam(
+      'a',
+      IrApp(
+        IrLam('b', pack, s),
+        binary('subtract', IrVar('b', s), IrInt(1, s)),
+        s,
+      ),
+      s,
+    ),
+    binary('add', IrVar('a', s), IrInt(1, s)),
+    s,
+  );
+  expectIr(
+    'let a = 2; let b = 3; while (b !== 0) { a = a + 1; b = b - 1 } a',
+    IrApp(
+      IrLam(
+        'a',
+        IrApp(
+          IrLam(
+            'b',
+            IrApp(
+              IrLam('#state', unpack(IrVar('a', s)), s),
+              IrWhile(
+                IrLam(
+                  '#state',
+                  unpack(binary('not-equals', IrVar('b', s), IrInt(0, s))),
+                  s,
+                ),
+                IrLam('#state', unpack(bodyChain), s),
+                pack,
+                s,
+              ),
+              s,
+            ),
+            s,
+          ),
+          IrInt(3, s),
+          s,
+        ),
+        s,
+      ),
+      IrInt(2, s),
+      s,
+    ),
+  );
+});
+
+test('a let declared inside a while body is a per-iteration local, not state', () => {
+  const ir = desugar(
+    'let a = 1; let b = 2; while (a < 9) { let t = a; a = a + b; b = t } a',
+  );
+  const packs: string[][] = [];
+  const walk = (node: IrNode): void => {
+    if (node.kind === 'while' && node.state.kind === 'object') {
+      packs.push(node.state.properties.map(property => property.name));
+    }
+    switch (node.kind) {
+      case 'lam':
+        return walk(node.body);
+      case 'app':
+        walk(node.fn);
+        return walk(node.arg);
+      case 'while':
+        walk(node.condition);
+        walk(node.body);
+        return walk(node.state);
+      default:
+        return;
+    }
+  };
+  walk(ir);
+  expect(packs).toEqual([['a', 'b']]);
+});
+
 const unsupported: readonly (readonly [string, string, string?])[] = [
   ['1.5', 'non-integer literal 1.5', '1.5'],
   ['a == b', '== — use ==='],
   ['a != b', '!= — use !=='],
-  ['let x = 1; x', 'let declaration'],
-  ['var x = 1; x', 'var declaration'],
+  ['var x = 1; x', 'var declaration — use let or const'],
+  ['let x; x', 'let without an initializer', 'x'],
   ['"str"', 'string literal'],
   ['null', 'null'],
   ['[]', 'ArrayExpression'],
-  ['x = 1', 'AssignmentExpression'],
-  ['x.y = 1', 'AssignmentExpression'],
-  ['x++', 'UpdateExpression'],
+  [
+    'x = 1',
+    'assignment used as an expression — an assignment must be its own statement',
+  ],
+  ['x++', '++ used as an expression — it must be its own statement'],
+  [
+    'x.y = 1; 0',
+    'assignment to a property — objects are immutable records',
+    'x.y',
+  ],
+  ['const x = 1; x = 2; x', 'assignment to x, a const — declare it with let'],
+  ['x = 2; x', 'assignment to x, which is not declared'],
+  [
+    'a => { a = 1; return a }',
+    'assignment to a, a parameter — only let bindings are mutable',
+  ],
+  [
+    'function f(a) { return a } f = 1; f(1)',
+    'assignment to f, a function declaration',
+  ],
+  [
+    'let x = 1; const f = a => { x = 2; return a }; f(x)',
+    'assignment to x from a nested function — mutation across a function boundary has no encoding',
+  ],
+  [
+    'let x = 1; const f = a => a + x; x = 2; f(0)',
+    'closure over x, which is assigned later — the closure would keep the old value where JavaScript sees the new one',
+  ],
+  ['let x = 1; x ??= 2; x', '??= assignment'],
   ['() => 1', 'zero-parameter function'],
   ['function f() { return 1 } f(1)', 'zero-parameter function'],
   ['f()', 'zero-argument call'],
@@ -433,7 +632,28 @@ const unsupported: readonly (readonly [string, string, string?])[] = [
   ['', 'program without a final result expression'],
   ['1; 2', 'expression statement whose result is discarded', '1;'],
   ['if (x) y;', 'IfStatement'],
-  ['while (x) {}', 'WhileStatement'],
+  ['while (x) {}', 'program without a final result expression'],
+  [
+    'let x = 1; while (x < 3) {} x',
+    'while whose body assigns no variable — the loop can never progress',
+  ],
+  [
+    'let x = 1; while (x < 3) { if (x === 1) { x = 2; } } x',
+    'if statement inside a while body — assign a ternary instead',
+  ],
+  [
+    'a => { let x = a; while (x < 3) { return x } return x }',
+    'return inside a while body',
+  ],
+  [
+    'a => { let x = a; while (x < 3) { x = x + 1; break } return x }',
+    'break — fold the exit into the while condition',
+  ],
+  [
+    'let x = 1; while (x < 3) { t = 1; let t = 0; x = t } x',
+    'assignment to t before its declaration',
+    't',
+  ],
   ['typeof x', 'unary typeof'],
   ['({ ...o })', 'object spread', '...o'],
   ['({ [k]: 1 })', 'non-identifier property key', 'k'],

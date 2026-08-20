@@ -37,7 +37,8 @@ belongs to instead of quietly building it.
 ## Tier 3 — effects _(speculative)_
 
 - Mutation via store-passing or state monad
-- Loops desugared to recursion
+- Loops desugared to recursion — `while` done 2026-08-21, see the loop decisions
+  below
 - `async` / promises
 
 Tier 3 may never ship. Do not treat it as planned work.
@@ -106,6 +107,42 @@ Limits that boxing does **not** lift:
 Costs: every boxed value carries one extra pair layer in the diagram, and every
 dispatching operator adds tag-branch plumbing to the trace — the reason boxing
 stays selective rather than becoming the uniform representation.
+
+### Loop decisions (JavaScript) _(2026-08-21)_
+
+`while` transpiles to core's `WHILE` (Y-based). The variables the body assigns
+are the loop state: one variable rides bare, several ride as a record object
+(the self-application encoding above, accessed positionally). The condition and
+body become functions of that state and the statements after the loop are
+rebound to what the loop returns; nested `while` loops thread outer state
+through both. State typing is loop-invariant — a variable keeps one type across
+iterations.
+
+What came with it:
+
+- `let` declarations, and assignment statements desugared to rebinding — in
+  straight-line code rebinding the continuation _is_ the mutation. `=`, the
+  binary compound forms (`+=` … `**=`, `&&=`, `||=`) and statement-position
+  `++`/`--` are covered; an assignment as an expression, and `var`, stay
+  rejected.
+- Assignment targets only a `let` of the same function scope. `const`,
+  parameters, function declarations and lets of enclosing functions reject —
+  substitution has no channel back across a function boundary.
+- A function capturing a variable that is assigned later in its scope (a loop
+  body counts wholesale — the next iteration runs "later") is rejected:
+  JavaScript's closure would see the mutation, the emitted term would keep the
+  value it closed over. Capture after the last assignment is fine.
+- Inside a loop body: `let`/`const` are per-iteration locals, nested `while`
+  works, and `if` statements reject with a hint to assign a ternary instead —
+  same expressiveness, one construct. `break`, `continue` and `return` reject.
+- A body that assigns no variable rejects — the loop can never progress — and a
+  `while` in tail position rejects like any binding: the program still needs a
+  result expression.
+
+Cost: normal order re-derives the unreduced state chain at every condition
+check, so per-iteration work compounds — countdown loops stay cheap, loops whose
+body divides (`/`, `%` are Y-loops themselves) grow steeply with the iteration
+count. Consistent with the non-goal: the trace is the product, not throughput.
 
 ### Operator decisions (JavaScript)
 

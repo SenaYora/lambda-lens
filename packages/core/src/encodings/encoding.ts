@@ -141,6 +141,11 @@ export interface StringEncoding {
   readString(term: Term): string | null;
 }
 
+export interface ControlEncoding {
+  /** WHILE cond body state — cond: state→bool, body: state→state. */
+  readonly WHILE: Term;
+}
+
 export interface Encoding {
   readonly name: string;
   readonly booleans: BooleanEncoding;
@@ -150,4 +155,5 @@ export interface Encoding {
   readonly lists: ListEncoding;
   readonly strings: StringEncoding;
   readonly objects: ObjectEncoding;
+  readonly control: ControlEncoding;
 }

@@ -200,3 +200,16 @@ test('readPair components narrow further with readNatural', () => {
   expect(readNatural(read.first)).toBe(2);
   expect(readNatural(read.second)).toBe(3);
 });
+
+// Control law: WHILE through the bundle iterates a state-to-state body
+// until the condition reads FALSE — here counting a natural down to 0.
+test('WHILE loops a natural down to zero through the bundle', () => {
+  const { WHILE } = enc.control;
+  const { IS_ZERO, PREDECESSOR, fromNatural, readNatural } = enc.naturals;
+  const cond = Lam('n', App(enc.booleans.NOT, App(IS_ZERO, Var(0))));
+  const looped = normalForm(
+    App(WHILE, cond, PREDECESSOR, fromNatural(3)),
+    2000,
+  );
+  expect(readNatural(looped)).toBe(0);
+});

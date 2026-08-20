@@ -10,6 +10,7 @@ import {
   termAt,
   THETA,
   Var,
+  WHILE,
   Y,
 } from '@lambda-lens/core';
 
@@ -26,6 +27,7 @@ import {
   IrObject,
   IrPrim,
   IrVar,
+  IrWhile,
   type PrimOp,
 } from '../../ir';
 import { spanAt } from '../../provenance';
@@ -277,4 +279,20 @@ test('every provenance key addresses a real subterm', () => {
       expect(termAt(term, path as ('fn' | 'arg' | 'body')[])).not.toBeNull();
     }
   }
+});
+
+test('IrWhile encodes as WHILE condition body state', () => {
+  const ir = IrWhile(
+    IrLam('n', IrApp(IrPrim('integer-not', s), IrVar('n', s), s), s),
+    IrLam('n', binary('subtract', IrVar('n', s), IrInt(1, s)), s),
+    IrInt(2, s),
+    s,
+  );
+  const { term, provenance } = encode(ir);
+  expect(alphaEquivalent(termAt(term, ['fn', 'fn', 'fn'])!, WHILE)).toBe(true);
+  expect(alphaEquivalent(termAt(term, ['arg'])!, integers.fromInteger(2))).toBe(
+    true,
+  );
+  expect(spanAt(provenance, ['fn', 'fn', 'arg'])).toEqual(s);
+  expect(spanAt(provenance, ['fn', 'arg'])).toEqual(s);
 });

@@ -93,6 +93,13 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
           encoding.objects.invoke(node.index, node.width),
           go(node.object, env, [...path, 'arg']),
         );
+      case 'while':
+        return App(
+          encoding.control.WHILE,
+          go(node.condition, env, [...path, 'fn', 'fn', 'arg']),
+          go(node.body, env, [...path, 'fn', 'arg']),
+          go(node.state, env, [...path, 'arg']),
+        );
       case 'get':
         throw new Error(
           'IrGet reached the encoder — resolveOperators must run first',

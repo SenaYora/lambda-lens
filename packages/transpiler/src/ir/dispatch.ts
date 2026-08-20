@@ -10,6 +10,7 @@ import {
   type IrNode,
   IrObject,
   IrPrim,
+  IrWhile,
   type PrimOp,
 } from './ir';
 
@@ -343,6 +344,32 @@ function infer(node: IrNode, env: Environment, ctx: Context): Type {
       unifyOrReject(consequent, infer(node.alternative, env, ctx), node.span);
       return consequent;
     }
+    case 'while': {
+      const state = infer(node.state, env, ctx);
+      const answer = variable();
+      unifyOrReject(
+        infer(node.condition, env, ctx),
+        arrow(state, answer),
+        node.condition.span,
+      );
+      try {
+        unify(answer, BOOLEAN);
+      } catch (error) {
+        if (error instanceof TypeConflict) {
+          throw new UnsupportedConstructError(
+            `a condition must be a boolean — got ${describe(answer)}`,
+            node.condition.span,
+          );
+        }
+        throw error;
+      }
+      unifyOrReject(
+        infer(node.body, env, ctx),
+        arrow(state, state),
+        node.body.span,
+      );
+      return state;
+    }
     case 'app': {
       const { fn } = node;
       if (fn.kind === 'lam') {
@@ -576,6 +603,13 @@ export function resolveOperators(ir: IrNode): IrNode {
           node.name,
           node.index,
           node.width,
+          node.span,
+        );
+      case 'while':
+        return IrWhile(
+          rebuild(node.condition),
+          rebuild(node.body),
+          rebuild(node.state),
           node.span,
         );
     }
