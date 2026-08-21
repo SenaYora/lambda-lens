@@ -1,13 +1,9 @@
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MoonIcon,
-  SunIcon,
-} from '@radix-ui/react-icons';
-import { Box, Flex, Heading, IconButton, Theme } from '@radix-ui/themes';
+import { MoonIcon, SunIcon } from '@radix-ui/react-icons';
+import { Flex, Heading, IconButton, Theme } from '@radix-ui/themes';
 import { useState } from 'react';
-import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
+import { Group, Panel, usePanelRef } from 'react-resizable-panels';
 
+import { PanelSeparator } from '@/components/panel-separator/PanelSeparator';
 import { DiagramView } from '@/features/diagram/DiagramView';
 import { SourceView } from '@/features/source/SourceView';
 import { useAppearance } from '@/hooks/useAppearance';
@@ -72,56 +68,10 @@ export const App = () => {
               >
                 <SourceView appearance={appearance} />
               </Panel>
-              <Separator
-                style={{
-                  position: 'relative',
-                  width: '1px',
-                  background: 'var(--gray-a5)',
-                  zIndex: 1,
-                }}
-              >
-                {diagramFullscreen ? (
-                  <Box
-                    position="absolute"
-                    top="8%"
-                    style={{
-                      transform: 'translate(-4px, -50%)',
-                    }}
-                  >
-                    <IconButton
-                      size="2"
-                      radius="small"
-                      variant="outline"
-                      color="gray"
-                      onClick={toggleDiagramFullscreen}
-                      aria-label="Restore source panel"
-                    >
-                      <ChevronRightIcon />
-                    </IconButton>
-                  </Box>
-                ) : (
-                  <Box
-                    position="absolute"
-                    top="8%"
-                    left={'50%'}
-                    style={{
-                      borderRadius: '100%',
-                      transform: 'translate(-50%, -50%)',
-                    }}
-                  >
-                    <IconButton
-                      size="1"
-                      radius="full"
-                      variant="surface"
-                      color="gray"
-                      onClick={toggleDiagramFullscreen}
-                      aria-label="Expand diagram to full width"
-                    >
-                      <ChevronLeftIcon />
-                    </IconButton>
-                  </Box>
-                )}
-              </Separator>
+              <PanelSeparator
+                toggleDiagramFullscreen={toggleDiagramFullscreen}
+                diagramFullscreen={diagramFullscreen}
+              />
               <Panel
                 minSize="50"
                 style={{ overflow: 'hidden', background: 'var(--gray-a2)' }}

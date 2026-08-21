@@ -6,10 +6,11 @@ import {
   freeVariables,
   type IrNode,
   resolveOperators,
+  type ResolveOptions,
   type ValueKind,
 } from '../../ir';
-import type { NotationSeed } from '../../notation';
 import type { Provenance } from '../../provenance';
+import type { EncodingSeed } from '../../seeds';
 import { desugarProgram } from './desugar';
 import { parseJavaScript } from './parse';
 
@@ -26,12 +27,19 @@ export type JavaScriptToTermResult =
       readonly ok: true;
       readonly term: Term;
       readonly provenance: Provenance;
-      readonly notation: readonly NotationSeed[];
+      readonly seeds: readonly EncodingSeed[];
       readonly result: ValueKind | null;
     }
   | { readonly ok: false; readonly error: Diagnostic };
 
-export function javascriptToIr(source: string): JavaScriptToIrResult {
+export interface TranspileOptions extends EncodeOptions {
+  readonly narrow?: boolean;
+}
+
+export function javascriptToIr(
+  source: string,
+  options?: ResolveOptions,
+): JavaScriptToIrResult {
   const parsed = parseJavaScript(source);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   try {
@@ -57,7 +65,7 @@ export function javascriptToIr(source: string): JavaScriptToIrResult {
         },
       };
     }
-    const resolved = resolveOperators(ir);
+    const resolved = resolveOperators(ir, options);
     return { ok: true, ir: resolved.ir, result: resolved.result };
   } catch (error) {
     if (error instanceof UnsupportedConstructError) {
@@ -76,10 +84,10 @@ export function javascriptToIr(source: string): JavaScriptToIrResult {
 
 export function javascriptToTerm(
   source: string,
-  options?: EncodeOptions,
+  options?: TranspileOptions,
 ): JavaScriptToTermResult {
-  const resolved = javascriptToIr(source);
+  const resolved = javascriptToIr(source, { narrow: options?.narrow });
   if (!resolved.ok) return resolved;
-  const { term, provenance, notation } = encode(resolved.ir, options);
-  return { ok: true, term, provenance, notation, result: resolved.result };
+  const { term, provenance, seeds } = encode(resolved.ir, options);
+  return { ok: true, term, provenance, seeds, result: resolved.result };
 }

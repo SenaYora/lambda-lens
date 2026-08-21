@@ -1,25 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { notationSlice } from '../../notation/notationSlice';
+import { modeSlice } from '../../mode/modeSlice';
 import { sourceSlice } from '../../source/sourceSlice';
 import { selectTranspileResult } from '../../transpile/transpileSelectors';
 import {
-  selectCurrentGlyphs,
+  selectAlignment,
+  selectCurrentCaption,
   selectCurrentStep,
   selectCurrentTerm,
-  selectNotationTrace,
+  selectOtherModeExhausted,
   selectStepCount,
   selectTrace,
 } from '../runSelectors';
 import { runSlice } from '../runSlice';
 
 const stateFor = (text: string, stepIndex = 0, compact = false) => ({
-  [notationSlice.reducerPath]: { compact },
+  [modeSlice.reducerPath]: { compact },
   [runSlice.reducerPath]: { stepIndex },
   [sourceSlice.reducerPath]: { text },
 });
 
 const redex = '((x) => x)((y) => y)';
+const arithmetic = '1 + 2;';
 
 describe('selectTrace', () => {
   it('reduces the transpiled term to a trace', () => {
@@ -44,12 +46,14 @@ describe('selectCurrentStep', () => {
 });
 
 describe('selectCurrentTerm', () => {
-  it('is the transpiled term at step zero', () => {
-    const state = stateFor(redex);
-    const result = selectTranspileResult(state);
+  it('is the transpiled term at step zero in each mode', () => {
+    for (const compact of [false, true]) {
+      const state = stateFor(redex, 0, compact);
+      const result = selectTranspileResult(state);
 
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(selectCurrentTerm(state)).toBe(result.term);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(selectCurrentTerm(state)).toBe(result.term);
+    }
   });
 
   it('is the trace result at the final step', () => {
@@ -64,32 +68,58 @@ describe('selectCurrentTerm', () => {
   });
 });
 
-describe('compact notation', () => {
-  const arithmetic = '1 + 2;';
-
-  it('steps through notation frames instead of raw steps', () => {
-    const frames = selectNotationTrace(stateFor(arithmetic))!.frames;
+describe('the two modes', () => {
+  it('reduces fewer steps in compact mode', () => {
     const compactCount = selectStepCount(stateFor(arithmetic, 0, true));
+    const wideCount = selectStepCount(stateFor(arithmetic));
 
-    expect(compactCount).toBe(frames.length - 1);
-    expect(compactCount).toBeLessThan(selectStepCount(stateFor(arithmetic)));
+    expect(compactCount).toBeGreaterThan(0);
+    expect(compactCount).toBeLessThan(wideCount);
   });
 
-  it('serves the frame term and its glyph table', () => {
-    const state = stateFor(arithmetic, 0, true);
-    const trace = selectTrace(state)!;
-    const count = selectStepCount(state);
-    const last = stateFor(arithmetic, count, true);
+  it('serves different terms per mode for a narrowed program', () => {
+    const compactTerm = selectCurrentTerm(stateFor(arithmetic, 0, true));
+    const wideTerm = selectCurrentTerm(stateFor(arithmetic));
 
-    expect(selectCurrentGlyphs(state)!.size).toBe(3);
-    expect(selectCurrentTerm(last)).toBe(trace.result);
-    expect(selectCurrentGlyphs(last)!.get('')).toEqual({
-      kind: 'natural',
-      label: '3',
-    });
+    expect(compactTerm).not.toBeNull();
+    expect(wideTerm).not.toBeNull();
+    expect(compactTerm).not.toEqual(wideTerm);
   });
 
-  it('serves no glyphs in full mode', () => {
-    expect(selectCurrentGlyphs(stateFor(arithmetic))).toBeNull();
+  it('aligns the two traces exactly', () => {
+    const alignment = selectAlignment(stateFor(arithmetic));
+
+    expect(alignment).not.toBeNull();
+    expect(alignment!.exact).toBe(true);
+    expect(alignment!.narrowSteps).toBeLessThan(alignment!.wideSteps);
+  });
+
+  it('is null alignment when the source does not transpile', () => {
+    expect(selectAlignment(stateFor('const ='))).toBeNull();
+  });
+});
+
+describe('selectCurrentCaption', () => {
+  it('captions machinery steps in both modes', () => {
+    const compact = selectCurrentCaption(stateFor(arithmetic, 1, true));
+    const wide = selectCurrentCaption(stateFor(arithmetic, 1));
+
+    expect(compact).toContain('natural addition');
+    expect(compact).toContain('settles to 3');
+    expect(wide).toContain('integer addition');
+  });
+
+  it('shows no caption on a user-level step', () => {
+    expect(selectCurrentCaption(stateFor(redex, 0))).toBeNull();
+  });
+
+  it('shows no caption without a trace', () => {
+    expect(selectCurrentCaption(stateFor('const ='))).toBeNull();
+  });
+});
+
+describe('selectOtherModeExhausted', () => {
+  it('is false when both modes finish', () => {
+    expect(selectOtherModeExhausted(stateFor(arithmetic, 0, true))).toBe(false);
   });
 });

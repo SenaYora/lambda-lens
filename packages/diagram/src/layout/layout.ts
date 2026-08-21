@@ -1,9 +1,8 @@
-import type { GlyphTable, Term } from '@lambda-lens/core';
+import type { Term } from '@lambda-lens/core';
 
 import type {
   AppEdge,
   BinderLine,
-  GlyphBox,
   Layout,
   NodeId,
   Primitive,
@@ -13,7 +12,7 @@ import type {
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 type MutablePrimitive =
-  Mutable<BinderLine> | Mutable<VarLine> | Mutable<AppEdge> | Mutable<GlyphBox>;
+  Mutable<BinderLine> | Mutable<VarLine> | Mutable<AppEdge>;
 
 interface EnvEntry {
   readonly row: number;
@@ -23,17 +22,14 @@ interface EnvEntry {
 interface SubLayout {
   readonly cols: number;
   readonly bottom: number;
-  readonly root: Mutable<VarLine> | Mutable<GlyphBox>;
+  readonly root: Mutable<VarLine>;
 }
 
-export function layoutTerm(term: Term, glyphs?: GlyphTable): Layout {
+export function layoutTerm(term: Term): Layout {
   const primitives: MutablePrimitive[] = [];
   let minY = 0;
 
-  function extend(
-    line: Mutable<VarLine> | Mutable<GlyphBox>,
-    row: number,
-  ): void {
+  function extend(line: Mutable<VarLine>, row: number): void {
     line.height = Math.max(line.height, row - line.y);
   }
 
@@ -48,20 +44,6 @@ export function layoutTerm(term: Term, glyphs?: GlyphTable): Layout {
     top: number,
     env: readonly EnvEntry[],
   ): SubLayout {
-    const glyph = glyphs?.get(path);
-    if (glyph !== undefined) {
-      const box: Mutable<GlyphBox> = {
-        kind: 'glyph',
-        id: path,
-        label: glyph.label,
-        glyphKind: glyph.kind,
-        x: 2 * col + 1,
-        y: top,
-        height: 1,
-      };
-      primitives.push(box);
-      return { cols: 1, bottom: top + 1, root: box };
-    }
     switch (t.kind) {
       case 'var': {
         const binder = env[t.index];

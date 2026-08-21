@@ -254,7 +254,7 @@ describe('layout invariants', () => {
       expect(Number.isInteger(p.y)).toBe(true);
       expect(p.x).toBeGreaterThanOrEqual(0);
       expect(p.y).toBeGreaterThanOrEqual(0);
-      if (p.kind === 'var' || p.kind === 'glyph') {
+      if (p.kind === 'var') {
         expect(p.height).toBeGreaterThan(0);
         expect(p.y + p.height).toBeLessThanOrEqual(layout.height);
       } else {

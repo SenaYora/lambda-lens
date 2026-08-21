@@ -38,7 +38,6 @@ describe('idFromPath / pathFromId', () => {
       ),
     );
     for (const p of layoutTerm(Y).primitives) {
-      if (p.kind === 'glyph') continue;
       expect(termAt(Y, pathFromId(p.id))?.kind).toBe(kinds[p.kind]);
     }
   });

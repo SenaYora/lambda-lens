@@ -567,3 +567,26 @@ test('resolveOperators reports the program result kind', () => {
   ).toBe('boolean');
   expect(resolveOperators(IrLam('x', IrVar('x', s), s)).result).toBe(null);
 });
+
+test('narrow: false keeps every number integer', () => {
+  const node = compare('add', IrInt(2, s), IrInt(3, s));
+  expect(resolveOperators(node, { narrow: false }).ir).toEqual(node);
+  expect(resolveOperators(node, { narrow: false }).result).toBe('integer');
+});
+
+test('narrow: false dispatches truthiness and equality wide', () => {
+  const equals = compare('equals', IrInt(1, s), IrInt(2, s));
+  expect(resolveOperators(equals, { narrow: false }).ir).toEqual(equals);
+  const not = IrApp(IrPrim('not', s), IrInt(1, s), s);
+  expect(resolveOperators(not, { narrow: false }).ir).toEqual(
+    IrApp(IrPrim('integer-not', s), IrInt(1, s), s),
+  );
+});
+
+test('narrow: false leaves booleans alone', () => {
+  const node = compare('equals', IrBool(true, s), IrBool(false, s));
+  expect(resolveOperators(node, { narrow: false }).ir).toEqual(
+    compare('boolean-equals', IrBool(true, s), IrBool(false, s)),
+  );
+  expect(resolveOperators(node, { narrow: false }).result).toBe('boolean');
+});

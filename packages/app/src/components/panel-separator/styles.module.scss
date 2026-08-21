@@ -1,0 +1,18 @@
+.Separator {
+  position: relative;
+}
+
+.Button {
+  &Container {
+    z-index: 1;
+    border-radius: 100%;
+    transform: translate(-50%, -50%);
+    left: 50%;
+
+    &FullScreen {
+      left: 0;
+      border-radius: 0;
+      transform: translate(-4px, -50%);
+    }
+  }
+}

@@ -246,6 +246,7 @@ interface PropertyUse {
 }
 
 interface Context {
+  readonly narrow: boolean;
   readonly uses: Map<IrPrim, OperandUse>;
   readonly widths: Map<IrInt | IrPrim, Width>;
   readonly gets: PropertyUse[];
@@ -297,7 +298,8 @@ function rejectedOperands(
 function infer(node: IrNode, env: Environment, ctx: Context): Type {
   switch (node.kind) {
     case 'int': {
-      const width = ctx.widths.get(node) ?? freshWidth(node.value < 0);
+      const width =
+        ctx.widths.get(node) ?? freshWidth(node.value < 0 || !ctx.narrow);
       ctx.widths.set(node, width);
       return numberOf(width);
     }
@@ -323,7 +325,8 @@ function infer(node: IrNode, env: Environment, ctx: Context): Type {
         return BOOLEAN_OPERATOR;
       }
       const width =
-        ctx.widths.get(node) ?? freshWidth(WIDENING_OPS.has(node.op));
+        ctx.widths.get(node) ??
+        freshWidth(WIDENING_OPS.has(node.op) || !ctx.narrow);
       ctx.widths.set(node, width);
       return numericSignature(node.op, width);
     }
@@ -611,8 +614,16 @@ export interface ResolveResult {
   readonly result: ValueKind | null;
 }
 
-export function resolveOperators(ir: IrNode): ResolveResult {
+export interface ResolveOptions {
+  readonly narrow?: boolean;
+}
+
+export function resolveOperators(
+  ir: IrNode,
+  options?: ResolveOptions,
+): ResolveResult {
   const ctx: Context = {
+    narrow: options?.narrow ?? true,
     uses: new Map(),
     widths: new Map(),
     gets: [],

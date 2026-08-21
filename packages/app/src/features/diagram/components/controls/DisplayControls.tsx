@@ -2,15 +2,15 @@ import { InfoCircledIcon } from '@radix-ui/react-icons';
 import { Flex, IconButton, Switch, Text, Tooltip } from '@radix-ui/themes';
 
 type DisplayControlsProps = {
-  compactNotation: boolean;
-  onCompactNotationChange: (enabled: boolean) => void;
+  compactMode: boolean;
+  onCompactModeChange: (enabled: boolean) => void;
   colorizeGroups: boolean;
   onColorizeGroupsChange: (enabled: boolean) => void;
 };
 
 export const DisplayControls = ({
-  compactNotation,
-  onCompactNotationChange,
+  compactMode,
+  onCompactModeChange,
   colorizeGroups,
   onColorizeGroupsChange,
 }: DisplayControlsProps) => (
@@ -20,21 +20,21 @@ export const DisplayControls = ({
         <Flex align="center" gap="2">
           <Switch
             size="1"
-            checked={compactNotation}
-            onCheckedChange={onCompactNotationChange}
+            checked={compactMode}
+            onCheckedChange={onCompactModeChange}
           />
-          Compact notation
+          Compact mode
         </Flex>
       </Text>
       <Tooltip
         maxWidth="300px"
-        content="Draws intact values and operators as small labeled boxes instead of their full encodings, and plays the machinery inside an operator as one captioned step — expandable by turning this off. Every frame is a real term of the same reduction; only how much detail you see changes."
+        content="Transpiles every number in its narrowest sound encoding — bare naturals wherever nothing signed flows — instead of the full signed-integer representation. Each mode is a real reduction of its own term; toggling keeps your place through a step alignment between the two traces."
       >
         <IconButton
           size="1"
           variant="ghost"
           color="gray"
-          aria-label="About compact notation"
+          aria-label="About compact mode"
         >
           <InfoCircledIcon />
         </IconButton>

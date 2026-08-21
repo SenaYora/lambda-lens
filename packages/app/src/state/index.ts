@@ -1,11 +1,11 @@
 export { useAppDispatch, useAppSelector } from './hooks';
-export { selectCompactNotation } from './notation/notationSlice';
-export { compactNotationToggled } from './notation/notationThunks';
+export { selectCompactMode } from './mode/modeSlice';
+export { compactModeToggled } from './mode/modeThunks';
 export {
   selectCurrentCaption,
-  selectCurrentGlyphs,
   selectCurrentStep,
   selectCurrentTerm,
+  selectOtherModeExhausted,
   selectRunOutcome,
   selectStepCount,
 } from './run/runSelectors';

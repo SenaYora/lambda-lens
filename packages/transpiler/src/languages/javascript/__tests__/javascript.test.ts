@@ -522,12 +522,12 @@ test('a recursive function returns early from its base case', () => {
   expect(churchEncoding.integers.readInteger(trace.result)).toBe(6);
 });
 
-test('the zero-state join placeholder emits no notation glyph', () => {
+test('the zero-state join placeholder emits no seed', () => {
   const result = javascriptToTerm(
     'const f = a => { if (a) { if (a) { return 1 } } return 2 }; f(true)',
   );
   expect(result.ok).toBe(true);
   if (!result.ok) return;
-  const labels = result.notation.map(seed => seed.glyph.label).sort();
+  const labels = result.seeds.map(seed => seed.label).sort();
   expect(labels).toEqual(['1', '2', 'true']);
 });

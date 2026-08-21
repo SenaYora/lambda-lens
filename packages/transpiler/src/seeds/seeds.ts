@@ -1,35 +1,43 @@
-import type { Glyph, RedexPath } from '@lambda-lens/core';
+import type { RedexPath } from '@lambda-lens/core';
 
 import type { PrimOp, ValueKind } from '../ir';
 
 export type ResultKind = ValueKind;
 
-export interface NotationSeed {
+export type SeedKind = 'natural' | 'integer' | 'boolean' | 'operator';
+
+export interface EncodingSeed {
   readonly path: RedexPath;
-  readonly glyph: Glyph;
+  readonly kind: SeedKind;
+  readonly label: string;
+  readonly op?: PrimOp;
+  readonly natural?: boolean;
   readonly result?: ResultKind;
 }
 
-export function naturalSeed(path: RedexPath, value: number): NotationSeed {
-  return { path, glyph: { kind: 'natural', label: String(value) } };
+export function naturalSeed(path: RedexPath, value: number): EncodingSeed {
+  return { path, kind: 'natural', label: String(value) };
 }
 
-export function integerSeed(path: RedexPath, value: number): NotationSeed {
-  return { path, glyph: { kind: 'integer', label: String(value) } };
+export function integerSeed(path: RedexPath, value: number): EncodingSeed {
+  return { path, kind: 'integer', label: String(value) };
 }
 
-export function booleanSeed(path: RedexPath, value: boolean): NotationSeed {
-  return { path, glyph: { kind: 'boolean', label: String(value) } };
+export function booleanSeed(path: RedexPath, value: boolean): EncodingSeed {
+  return { path, kind: 'boolean', label: String(value) };
 }
 
 export function operatorSeed(
   path: RedexPath,
   op: PrimOp,
   natural: boolean,
-): NotationSeed {
+): EncodingSeed {
   return {
     path,
-    glyph: { kind: 'operator', label: operatorLabel(op) },
+    kind: 'operator',
+    label: operatorLabel(op),
+    op,
+    natural,
     result: operatorResult(op, natural),
   };
 }

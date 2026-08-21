@@ -3,11 +3,11 @@ import { type ComponentPropsWithoutRef, useRef, useState } from 'react';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 
 import {
-  compactNotationToggled,
-  selectCompactNotation,
+  compactModeToggled,
+  selectCompactMode,
   selectCurrentCaption,
-  selectCurrentGlyphs,
   selectCurrentTerm,
+  selectOtherModeExhausted,
   selectRunOutcome,
   selectSourceText,
   selectTranspileResult,
@@ -30,10 +30,10 @@ export const DiagramView = (props: DiagramViewProps) => {
   const source = useAppSelector(selectSourceText);
   const result = useAppSelector(selectTranspileResult);
   const term = useAppSelector(selectCurrentTerm);
-  const glyphs = useAppSelector(selectCurrentGlyphs);
   const caption = useAppSelector(selectCurrentCaption);
   const outcome = useAppSelector(selectRunOutcome);
-  const compactNotation = useAppSelector(selectCompactNotation);
+  const compactMode = useAppSelector(selectCompactMode);
+  const otherModeExhausted = useAppSelector(selectOtherModeExhausted);
   const playback = usePlayback();
   const diagramRef = useRef<HTMLDivElement>(null);
   const [colorizeGroups, setColorizeGroups] = useState(true);
@@ -70,7 +70,6 @@ export const DiagramView = (props: DiagramViewProps) => {
             <TrompDiagram
               ref={diagramRef}
               term={term}
-              glyphs={glyphs}
               colorized={colorizeGroups}
               label={`Tromp diagram of the term at step ${playback.step}`}
             />
@@ -89,19 +88,30 @@ export const DiagramView = (props: DiagramViewProps) => {
           </Box>
           <Box position="absolute" top="3" left="3">
             <DisplayControls
-              compactNotation={compactNotation}
-              onCompactNotationChange={enabled =>
-                dispatch(compactNotationToggled(enabled))
+              compactMode={compactMode}
+              onCompactModeChange={enabled =>
+                dispatch(compactModeToggled(enabled))
               }
               colorizeGroups={colorizeGroups}
               onColorizeGroupsChange={setColorizeGroups}
             />
           </Box>
-          {caption !== null && (
+          {(caption !== null || otherModeExhausted) && (
             <Box position="absolute" bottom="3" left="3">
-              <Badge variant="soft" color="gray" size="2">
-                {caption}
-              </Badge>
+              <Flex direction="column" align="start" gap="1">
+                {caption !== null && (
+                  <Badge variant="soft" color="gray" size="2">
+                    {caption}
+                  </Badge>
+                )}
+                {otherModeExhausted && (
+                  <Badge variant="soft" color="gray" size="2">
+                    {compactMode
+                      ? 'normal mode exceeds the step budget for this program'
+                      : 'compact mode exceeds the step budget for this program'}
+                  </Badge>
+                )}
+              </Flex>
             </Box>
           )}
           <Box position="absolute" bottom="3" right="3">

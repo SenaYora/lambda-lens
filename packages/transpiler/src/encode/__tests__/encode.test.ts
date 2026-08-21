@@ -86,15 +86,13 @@ test('literals encode to their church values', () => {
 });
 
 test('a natural literal encodes to its bare church numeral', () => {
-  const { term, notation } = encode(IrInt(3, s, true));
+  const { term, seeds } = encode(IrInt(3, s, true));
   expect(alphaEquivalent(term, naturals.fromNatural(3))).toBe(true);
-  expect(notation).toEqual([
-    { path: [], glyph: { kind: 'natural', label: '3' } },
-  ]);
+  expect(seeds).toEqual([{ path: [], kind: 'natural', label: '3' }]);
 });
 
 test('natural prims encode to the natural operators', () => {
-  const { term, notation } = encode(
+  const { term, seeds } = encode(
     IrApp(
       IrApp(IrPrim('add', s, true), IrInt(1, s, true), s),
       IrInt(2, s, true),
@@ -108,9 +106,12 @@ test('natural prims encode to the natural operators', () => {
   );
   expect(alphaEquivalent(term, expected)).toBe(true);
   expect(naturals.readNatural(normalForm(term))).toBe(3);
-  expect(notation[0]).toEqual({
+  expect(seeds[0]).toEqual({
     path: ['fn', 'fn'],
-    glyph: { kind: 'operator', label: '+' },
+    kind: 'operator',
+    label: '+',
+    op: 'add',
+    natural: true,
     result: 'natural',
   });
 });

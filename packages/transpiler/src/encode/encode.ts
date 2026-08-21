@@ -10,14 +10,14 @@ import {
 } from '@lambda-lens/core';
 
 import type { IrNode, IrPrim } from '../ir';
+import { pathKey, type Provenance, type SourceSpan } from '../provenance';
 import {
   booleanSeed,
+  type EncodingSeed,
   integerSeed,
   naturalSeed,
-  type NotationSeed,
   operatorSeed,
-} from '../notation/seeds';
-import { pathKey, type Provenance, type SourceSpan } from '../provenance';
+} from '../seeds';
 
 export interface EncodeOptions {
   readonly encoding?: Encoding;
@@ -27,14 +27,14 @@ export interface EncodeOptions {
 export interface EncodeResult {
   readonly term: Term;
   readonly provenance: Provenance;
-  readonly notation: readonly NotationSeed[];
+  readonly seeds: readonly EncodingSeed[];
 }
 
 export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
   const encoding = options?.encoding ?? churchEncoding;
   const fixedPoint = options?.fixedPoint ?? Y;
   const spans = new Map<string, SourceSpan>();
-  const notation: NotationSeed[] = [];
+  const seeds: EncodingSeed[] = [];
 
   const go = (node: IrNode, env: readonly string[], path: RedexPath): Term => {
     spans.set(pathKey(path), node.span);
@@ -57,17 +57,17 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
           go(node.arg, env, [...path, 'arg']),
         );
       case 'bool':
-        notation.push(booleanSeed(path, node.value));
+        seeds.push(booleanSeed(path, node.value));
         return encoding.booleans.fromBoolean(node.value);
       case 'int':
         if (node.natural) {
-          notation.push(naturalSeed(path, node.value));
+          seeds.push(naturalSeed(path, node.value));
           return encoding.naturals.fromNatural(node.value);
         }
-        notation.push(integerSeed(path, node.value));
+        seeds.push(integerSeed(path, node.value));
         return encoding.integers.fromInteger(node.value);
       case 'prim':
-        notation.push(operatorSeed(path, node.op, node.natural));
+        seeds.push(operatorSeed(path, node.op, node.natural));
         return primTerm(node, encoding);
       case 'if':
         return App(
@@ -121,7 +121,7 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
   };
 
   const term = go(ir, [], []);
-  return { term, provenance: spans, notation };
+  return { term, provenance: spans, seeds };
 }
 
 function primTerm(node: IrPrim, encoding: Encoding): Term {
