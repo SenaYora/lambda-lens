@@ -50,6 +50,54 @@ describe('renderSvg', () => {
     }
   });
 
+  it('colors each binder and its variables as one group', () => {
+    const term = Lam('x', Lam('y', App(Var(1), Var(0))));
+    const svg = renderSvg(layoutTerm(term), { groupColors: 8 });
+    const lines = svg.split('\n').filter(l => l.startsWith('<line'));
+    const byId = new Map(
+      lines.map(l => [/data-id="([^"]*)"/.exec(l)?.[1], l] as const),
+    );
+    expect(byId.get('')).toContain('data-group="0"');
+    expect(byId.get('')).toContain(
+      'stroke="var(--tromp-group-0, var(--tromp-binder, currentColor))"',
+    );
+    expect(byId.get('body/body/fn')).toContain('data-group="0"');
+    expect(byId.get('body/body/fn')).toContain('--tromp-group-0');
+    expect(byId.get('body')).toContain('data-group="1"');
+    expect(byId.get('body/body/arg')).toContain('data-group="1"');
+    expect(byId.get('body/body')).not.toContain('data-group');
+    expect(byId.get('body/body')).toContain(
+      'stroke="var(--tromp-app, currentColor)"',
+    );
+  });
+
+  it('cycles group colors through the palette', () => {
+    const term = Lam('a', Lam('b', Lam('c', Var(0))));
+    const svg = renderSvg(layoutTerm(term), { groupColors: 2 });
+    expect(svg).toContain('data-group="2"');
+    expect(svg).toContain('--tromp-group-0');
+    expect(svg).not.toContain('--tromp-group-2');
+  });
+
+  it('leaves free variables uncolored', () => {
+    const svg = renderSvg(layoutTerm(App(Lam('x', Var(0)), Var(3))), {
+      groupColors: 8,
+    });
+    const free = svg
+      .split('\n')
+      .find(l => l.startsWith('<line') && l.includes('data-id="arg"'));
+    expect(free).not.toContain('data-group');
+    expect(free).toContain('stroke="var(--tromp-var, currentColor)"');
+  });
+
+  it('lets the redex highlight win over the group color', () => {
+    const svg = renderSvg(layoutTerm(omega), { groupColors: 8, redex: [] });
+    const lines = svg.split('\n').filter(l => l.startsWith('<line'));
+    for (const line of lines) {
+      expect(line).not.toContain('--tromp-group');
+    }
+  });
+
   it('never hardcodes a color', () => {
     const svg = renderSvg(layoutTerm(omega), { redex: [] });
     expect(svg).not.toMatch(/#[0-9a-fA-F]{3}/);

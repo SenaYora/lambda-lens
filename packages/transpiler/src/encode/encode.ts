@@ -9,24 +9,32 @@ import {
   Y,
 } from '@lambda-lens/core';
 
-import type { IrNode, PrimOp } from '../ir';
+import type { IrNode, IrPrim } from '../ir';
+import {
+  booleanSeed,
+  integerSeed,
+  naturalSeed,
+  type NotationSeed,
+  operatorSeed,
+} from '../notation/seeds';
 import { pathKey, type Provenance, type SourceSpan } from '../provenance';
 
 export interface EncodeOptions {
   readonly encoding?: Encoding;
-  /** Fixed-point combinator for IrFix. Y per docs/scope.md. */
   readonly fixedPoint?: Term;
 }
 
 export interface EncodeResult {
   readonly term: Term;
   readonly provenance: Provenance;
+  readonly notation: readonly NotationSeed[];
 }
 
 export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
   const encoding = options?.encoding ?? churchEncoding;
   const fixedPoint = options?.fixedPoint ?? Y;
   const spans = new Map<string, SourceSpan>();
+  const notation: NotationSeed[] = [];
 
   const go = (node: IrNode, env: readonly string[], path: RedexPath): Term => {
     spans.set(pathKey(path), node.span);
@@ -49,11 +57,18 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
           go(node.arg, env, [...path, 'arg']),
         );
       case 'bool':
+        notation.push(booleanSeed(path, node.value));
         return encoding.booleans.fromBoolean(node.value);
       case 'int':
+        if (node.natural) {
+          notation.push(naturalSeed(path, node.value));
+          return encoding.naturals.fromNatural(node.value);
+        }
+        notation.push(integerSeed(path, node.value));
         return encoding.integers.fromInteger(node.value);
       case 'prim':
-        return primTerm(node.op, encoding);
+        notation.push(operatorSeed(path, node.op, node.natural));
+        return primTerm(node, encoding);
       case 'if':
         return App(
           encoding.booleans.IF,
@@ -70,8 +85,6 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
           ),
         );
       case 'object': {
-        // Path math assumes the church shape λs. s m₀ … m_{w−1}; another
-        // fromMethods shape degrades object spans to the enclosing fallback.
         const width = node.properties.length;
         const preMethods = node.properties.map((property, slot) => {
           const preMethodPath: RedexPath = [
@@ -108,38 +121,39 @@ export function encode(ir: IrNode, options?: EncodeOptions): EncodeResult {
   };
 
   const term = go(ir, [], []);
-  return { term, provenance: spans };
+  return { term, provenance: spans, notation };
 }
 
-function primTerm(op: PrimOp, encoding: Encoding): Term {
-  const { booleans, integers } = encoding;
-  switch (op) {
+function primTerm(node: IrPrim, encoding: Encoding): Term {
+  const { booleans, integers, naturals } = encoding;
+  const numbers = node.natural ? naturals : integers;
+  switch (node.op) {
     case 'add':
-      return integers.ADD;
+      return numbers.ADD;
     case 'subtract':
       return integers.SUBTRACT;
     case 'multiply':
-      return integers.MULTIPLY;
+      return numbers.MULTIPLY;
     case 'divide':
-      return integers.DIVIDE;
+      return numbers.DIVIDE;
     case 'modulo':
-      return integers.MODULO;
+      return numbers.MODULO;
     case 'exponent':
-      return integers.EXPONENT;
+      return numbers.EXPONENT;
     case 'negate':
       return integers.NEGATE;
     case 'lesser':
-      return integers.LESSER;
+      return numbers.LESSER;
     case 'lesser-or-equal':
-      return integers.LESSER_OR_EQUAL;
+      return numbers.LESSER_OR_EQUAL;
     case 'greater':
-      return integers.GREATER;
+      return numbers.GREATER;
     case 'greater-or-equal':
-      return integers.GREATER_OR_EQUAL;
+      return numbers.GREATER_OR_EQUAL;
     case 'equals':
-      return integers.EQUALS;
+      return numbers.EQUALS;
     case 'not-equals':
-      return integers.NOT_EQUALS;
+      return numbers.NOT_EQUALS;
     case 'boolean-equals':
       return booleans.EQUALS;
     case 'boolean-not-equals':
@@ -151,20 +165,18 @@ function primTerm(op: PrimOp, encoding: Encoding): Term {
     case 'not':
       return booleans.NOT;
     case 'integer-not':
-      return integers.IS_ZERO;
+      return numbers.IS_ZERO;
     case 'integer-and':
-      // λa b. IF (IS_ZERO a) a b — a && b answers a exactly when a is 0.
       return Lam(
         'a',
         'b',
-        App(booleans.IF, App(integers.IS_ZERO, Var(1)), Var(1), Var(0)),
+        App(booleans.IF, App(numbers.IS_ZERO, Var(1)), Var(1), Var(0)),
       );
     case 'integer-or':
-      // λa b. IF (IS_ZERO a) b a — a || b answers a exactly when a is not 0.
       return Lam(
         'a',
         'b',
-        App(booleans.IF, App(integers.IS_ZERO, Var(1)), Var(0), Var(1)),
+        App(booleans.IF, App(numbers.IS_ZERO, Var(1)), Var(0), Var(1)),
       );
   }
 }

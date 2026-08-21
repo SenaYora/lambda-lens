@@ -52,12 +52,16 @@ export interface IrBool {
 export interface IrInt {
   readonly kind: 'int';
   readonly value: number;
+  /** Narrowed by resolveOperators: no negation or subtraction reaches it. */
+  readonly natural: boolean;
   readonly span: SourceSpan;
 }
 
 export interface IrPrim {
   readonly kind: 'prim';
   readonly op: PrimOp;
+  /** Narrowed by resolveOperators: the operands are naturals. */
+  readonly natural: boolean;
   readonly span: SourceSpan;
 }
 
@@ -148,15 +152,15 @@ export function IrBool(value: boolean, span: SourceSpan): IrBool {
   return { kind: 'bool', value, span };
 }
 
-export function IrInt(value: number, span: SourceSpan): IrInt {
+export function IrInt(value: number, span: SourceSpan, natural = false): IrInt {
   if (!Number.isSafeInteger(value)) {
     throw new Error(`IrInt requires a safe integer, got ${value}`);
   }
-  return { kind: 'int', value, span };
+  return { kind: 'int', value, natural, span };
 }
 
-export function IrPrim(op: PrimOp, span: SourceSpan): IrPrim {
-  return { kind: 'prim', op, span };
+export function IrPrim(op: PrimOp, span: SourceSpan, natural = false): IrPrim {
+  return { kind: 'prim', op, natural, span };
 }
 
 export function IrIf(

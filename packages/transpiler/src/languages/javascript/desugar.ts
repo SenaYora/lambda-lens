@@ -3,6 +3,7 @@ import type {
   Expression,
   FunctionDeclaration,
   Identifier,
+  IfStatement,
   ModuleDeclaration,
   ObjectExpression,
   Pattern,
@@ -77,6 +78,9 @@ interface Scope {
 /** The threaded loop-state binder; `#` keeps it out of the source namespace. */
 const STATE = '#state';
 
+/** The bound continuation of a sometimes-returning if — same `#` trick. */
+const JOIN = '#join';
+
 const NONE: ReadonlySet<string> = new Set();
 
 function union(
@@ -121,7 +125,19 @@ function desugarStatements(
     bindings: scope.bindings,
     assignedLater: union(collectAssignedTargets(rest), scope.assignedLater),
   };
-  const bound = bindingStatement(head, here);
+  if (
+    tail === 'block' &&
+    head.type === 'IfStatement' &&
+    ifReturns(head) !== 'never'
+  ) {
+    return desugarReturningIf(head, here, spanOf(next), () =>
+      desugarStatements(rest, tail, enclosingSpan, {
+        bindings: scope.bindings,
+        assignedLater: scope.assignedLater,
+      }),
+    );
+  }
+  const bound = bindingStatement(head, here, 'if');
   if (bound) {
     return bound.wrap(
       desugarStatements(rest, tail, enclosingSpan, {
@@ -161,10 +177,18 @@ function desugarTail(
     }
     return desugarExpression(statement.argument, scope);
   }
+  if (
+    tail === 'block' &&
+    statement.type === 'IfStatement' &&
+    ifReturns(statement) === 'always'
+  ) {
+    return desugarReturningIf(statement, scope, null, null);
+  }
   const isBindingOrResult =
     statement.type === 'VariableDeclaration' ||
     statement.type === 'FunctionDeclaration' ||
     statement.type === 'WhileStatement' ||
+    statement.type === 'IfStatement' ||
     statement.type === 'ExpressionStatement';
   if (isBindingOrResult) {
     throw new UnsupportedConstructError(
@@ -184,13 +208,15 @@ interface BoundStatement {
 
 /**
  * A statement that binds or rebinds names and continues: declarations,
- * function declarations, assignments and while loops. Returns the
- * bindings the following statements see and how to wrap their IR; null
- * for anything else, which each caller rejects with its own diagnostic.
+ * function declarations, assignments, if statements and while loops.
+ * Returns the bindings the following statements see and how to wrap
+ * their IR; null for anything else, which each caller rejects with its
+ * own diagnostic.
  */
 function bindingStatement(
   statement: Statement | ModuleDeclaration,
   scope: Scope,
+  enclosing: 'while' | 'if',
 ): BoundStatement | null {
   switch (statement.type) {
     case 'VariableDeclaration': {
@@ -225,6 +251,11 @@ function bindingStatement(
       return {
         bindings: scope.bindings,
         wrap: rest => desugarWhile(statement, scope, rest),
+      };
+    case 'IfStatement':
+      return {
+        bindings: scope.bindings,
+        wrap: rest => desugarIf(statement, scope, rest, enclosing),
       };
     default:
       return null;
@@ -431,7 +462,7 @@ function assignmentTarget(
   return null;
 }
 
-/** Every name a run of these statements can assign, loop bodies included. */
+/** Every name a run of these statements can assign, loop and if bodies included. */
 function collectAssignedTargets(
   statements: readonly (Statement | ModuleDeclaration)[],
   out = new Set<string>(),
@@ -441,26 +472,32 @@ function collectAssignedTargets(
       const target = assignmentTarget(statement.expression);
       if (target) out.add(target.name);
     } else if (statement.type === 'WhileStatement') {
-      collectAssignedTargets(loopBodyStatements(statement), out);
+      collectAssignedTargets(blockStatements(statement.body), out);
+    } else if (statement.type === 'IfStatement') {
+      collectAssignedTargets(blockStatements(statement.consequent), out);
+      if (statement.alternate) {
+        collectAssignedTargets(blockStatements(statement.alternate), out);
+      }
     }
   }
   return out;
 }
 
-function loopBodyStatements(statement: WhileStatement): readonly Statement[] {
-  if (statement.body.type === 'BlockStatement') return statement.body.body;
-  if (statement.body.type === 'EmptyStatement') return [];
-  return [statement.body];
+/** A statement in body/branch position as the block it stands for. */
+function blockStatements(statement: Statement): readonly Statement[] {
+  if (statement.type === 'BlockStatement') return statement.body;
+  if (statement.type === 'EmptyStatement') return [];
+  return [statement];
 }
 
 /**
- * The loop's state: every variable the body assigns from an enclosing
- * scope, in first-assignment order. Variables declared inside the body
- * are per-iteration locals, not state; assignments in nested loops
- * thread through both. Rejects assignment before a body-local
+ * The state of a loop body or if branch: every variable it assigns from
+ * an enclosing scope, in first-assignment order. Variables declared
+ * inside the block are locals, not state; assignments in nested loops
+ * and branches thread through. Rejects assignment before a block-local
  * declaration, which JavaScript answers with a temporal-dead-zone error.
  */
-function loopStateNames(
+function stateNames(
   statements: readonly Statement[],
   scope: Scope,
 ): readonly string[] {
@@ -504,7 +541,15 @@ function loopStateNames(
         continue;
       }
       if (statement.type === 'WhileStatement') {
-        visit(loopBodyStatements(statement), union(outerLocals, locals));
+        visit(blockStatements(statement.body), union(outerLocals, locals));
+        continue;
+      }
+      if (statement.type === 'IfStatement') {
+        const visible = union(outerLocals, locals);
+        visit(blockStatements(statement.consequent), visible);
+        if (statement.alternate) {
+          visit(blockStatements(statement.alternate), visible);
+        }
       }
     }
   };
@@ -524,8 +569,8 @@ function desugarWhile(
   rest: IrNode,
 ): IrNode {
   const span = spanOf(statement);
-  const statements = loopBodyStatements(statement);
-  const names = loopStateNames(statements, scope);
+  const statements = blockStatements(statement.body);
+  const names = stateNames(statements, scope);
   const bodyScope: Scope = {
     bindings: scope.bindings,
     assignedLater: union(
@@ -536,7 +581,7 @@ function desugarWhile(
   if (names.length === 0) {
     // Walk the body anyway: an unsupported statement in it has a more
     // specific diagnostic than the loop's inability to progress.
-    desugarLoopBody(statements, bodyScope, IrBool(false, span));
+    desugarUpdateBlock(statements, bodyScope, IrBool(false, span), 'while');
     throw new UnsupportedConstructError(
       'while whose body assigns no variable — the loop can never progress',
       span,
@@ -553,7 +598,12 @@ function desugarWhile(
         IrLam(single, test, testSpan),
         IrLam(
           single,
-          desugarLoopBody(statements, bodyScope, IrVar(single, span)),
+          desugarUpdateBlock(
+            statements,
+            bodyScope,
+            IrVar(single, span),
+            'while',
+          ),
           bodySpan,
         ),
         IrVar(single, span),
@@ -562,66 +612,314 @@ function desugarWhile(
       span,
     );
   }
-  const pack = (): IrNode =>
-    IrObject(
-      names.map((name): IrProperty => ({
-        name,
-        value: IrVar(name, span),
-        method: false,
-        span,
-      })),
-      span,
-    );
-  const unpack = (inner: IrNode): IrNode =>
-    names.reduceRight(
-      (acc, name) =>
-        IrApp(
-          IrLam(name, acc, span),
-          IrGet(IrVar(STATE, span), name, span),
-          span,
-        ),
-      inner,
-    );
   return IrApp(
-    IrLam(STATE, unpack(rest), span),
+    IrLam(STATE, unpackState(names, rest, span), span),
     IrWhile(
-      IrLam(STATE, unpack(test), testSpan),
+      IrLam(STATE, unpackState(names, test, span), testSpan),
       IrLam(
         STATE,
-        unpack(desugarLoopBody(statements, bodyScope, pack())),
+        unpackState(
+          names,
+          desugarUpdateBlock(
+            statements,
+            bodyScope,
+            packState(names, span),
+            'while',
+          ),
+          span,
+        ),
         bodySpan,
       ),
-      pack(),
+      packState(names, span),
       span,
     ),
     span,
   );
 }
 
-function desugarLoopBody(
+/**
+ * An if statement is a state update like a loop iteration: the variables
+ * its branches assign are rebound from an IrIf whose branches each end by
+ * producing the state — one variable bare, several as a record object. A
+ * missing else is the identity update. Else-if chains are the alternate
+ * branch recursing through this same rule.
+ */
+function desugarIf(
+  statement: IfStatement,
+  scope: Scope,
+  rest: IrNode,
+  enclosing: 'while' | 'if',
+): IrNode {
+  const span = spanOf(statement);
+  const consequent = blockStatements(statement.consequent);
+  const alternate = statement.alternate
+    ? blockStatements(statement.alternate)
+    : [];
+  const names = [...stateNames(consequent, scope)];
+  for (const name of stateNames(alternate, scope)) {
+    if (!names.includes(name)) names.push(name);
+  }
+  // The branches run after the test, so a closure in the test over a
+  // variable a branch assigns is already stale-prone.
+  const branchScope: Scope = {
+    bindings: scope.bindings,
+    assignedLater: union(
+      collectAssignedTargets([statement]),
+      scope.assignedLater,
+    ),
+  };
+  if (names.length === 0) {
+    desugarUpdateBlock(consequent, branchScope, IrBool(false, span), enclosing);
+    desugarUpdateBlock(alternate, branchScope, IrBool(false, span), enclosing);
+    throw new UnsupportedConstructError(
+      'if whose branches assign no variable — the statement has no effect',
+      span,
+    );
+  }
+  const test = desugarExpression(statement.test, branchScope);
+  const [single] = names;
+  if (single !== undefined && names.length === 1) {
+    const branch = (statements: readonly Statement[]): IrNode =>
+      desugarUpdateBlock(
+        statements,
+        branchScope,
+        IrVar(single, span),
+        enclosing,
+      );
+    return IrApp(
+      IrLam(single, rest, span),
+      IrIf(test, branch(consequent), branch(alternate), span),
+      span,
+    );
+  }
+  const branch = (statements: readonly Statement[]): IrNode =>
+    desugarUpdateBlock(
+      statements,
+      branchScope,
+      packState(names, span),
+      enclosing,
+    );
+  return IrApp(
+    IrLam(STATE, unpackState(names, rest, span), span),
+    IrIf(test, branch(consequent), branch(alternate), span),
+    span,
+  );
+}
+
+/** How a statement list can leave its function: on every path, some, or none. */
+function listReturns(
+  statements: readonly Statement[],
+): 'always' | 'never' | 'sometimes' {
+  let sometimes = false;
+  for (const statement of statements) {
+    if (statement.type === 'ReturnStatement') return 'always';
+    if (statement.type === 'IfStatement') {
+      const consequent = listReturns(blockStatements(statement.consequent));
+      const alternate = statement.alternate
+        ? listReturns(blockStatements(statement.alternate))
+        : 'never';
+      if (consequent === 'always' && alternate === 'always') return 'always';
+      if (consequent !== 'never' || alternate !== 'never') sometimes = true;
+    }
+  }
+  return sometimes ? 'sometimes' : 'never';
+}
+
+function ifReturns(statement: IfStatement): 'always' | 'never' | 'sometimes' {
+  return listReturns([statement]);
+}
+
+/**
+ * An if statement whose branches return, in three shapes chosen so the
+ * continuation is never written out more than once. Both branches always
+ * return: a plain IrIf of two block bodies, nothing may follow. One
+ * branch always returns, the other never: the code after the if becomes
+ * the non-returning side (the guard idiom — exactly a ternary). A branch
+ * that only sometimes returns: the code after the if is bound once as a
+ * join `λstate…. rest`; fall-through paths call it with their current
+ * state, returning paths yield the function's answer directly.
+ */
+function desugarReturningIf(
+  statement: IfStatement,
+  scope: Scope,
+  unreachableSpan: SourceSpan | null,
+  restIr: (() => IrNode) | null,
+): IrNode {
+  const span = spanOf(statement);
+  const consequent = blockStatements(statement.consequent);
+  const alternate = statement.alternate
+    ? blockStatements(statement.alternate)
+    : [];
+  const consequentReturns = listReturns(consequent);
+  const alternateReturns = listReturns(alternate);
+  const branchScope: Scope = {
+    bindings: scope.bindings,
+    assignedLater: union(
+      collectAssignedTargets([statement]),
+      scope.assignedLater,
+    ),
+  };
+  const test = desugarExpression(statement.test, branchScope);
+  const returning = (
+    statements: readonly Statement[],
+    from: Statement,
+  ): IrNode =>
+    desugarStatements(statements, 'block', spanOf(from), branchScope);
+  if (consequentReturns === 'always' && alternateReturns === 'always') {
+    if (unreachableSpan !== null) {
+      throw new UnsupportedConstructError(
+        'unreachable code after return',
+        unreachableSpan,
+      );
+    }
+    return IrIf(
+      test,
+      returning(consequent, statement.consequent),
+      returning(alternate, statement.alternate ?? statement),
+      span,
+    );
+  }
+  if (restIr === null) {
+    throw new UnsupportedConstructError(
+      'block body without a final return',
+      span,
+    );
+  }
+  if (consequentReturns !== 'sometimes' && alternateReturns !== 'sometimes') {
+    const rest = restIr();
+    return consequentReturns === 'always'
+      ? IrIf(
+          test,
+          returning(consequent, statement.consequent),
+          desugarUpdateBlock(alternate, branchScope, rest, 'returning'),
+          span,
+        )
+      : IrIf(
+          test,
+          desugarUpdateBlock(consequent, branchScope, rest, 'returning'),
+          returning(alternate, statement.alternate ?? statement),
+          span,
+        );
+  }
+  const names = [...stateNames(consequent, branchScope)];
+  for (const name of stateNames(alternate, branchScope)) {
+    if (!names.includes(name)) names.push(name);
+  }
+  const join = (names.length === 0 ? ['#unused'] : names).reduceRight<IrNode>(
+    (acc, name) => IrLam(name, acc, span),
+    restIr(),
+  );
+  const call =
+    names.length === 0
+      ? IrApp(IrVar(JOIN, span), IrLam('#x', IrVar('#x', span), span), span)
+      : names.reduce<IrNode>(
+          (acc, name) => IrApp(acc, IrVar(name, span), span),
+          IrVar(JOIN, span),
+        );
+  const branch = (statements: readonly Statement[]): IrNode =>
+    desugarUpdateBlock(statements, branchScope, call, 'returning');
+  return IrApp(
+    IrLam(JOIN, IrIf(test, branch(consequent), branch(alternate), span), span),
+    join,
+    span,
+  );
+}
+
+function packState(names: readonly string[], span: SourceSpan): IrNode {
+  return IrObject(
+    names.map((name): IrProperty => ({
+      name,
+      value: IrVar(name, span),
+      method: false,
+      span,
+    })),
+    span,
+  );
+}
+
+function unpackState(
+  names: readonly string[],
+  inner: IrNode,
+  span: SourceSpan,
+): IrNode {
+  return names.reduceRight(
+    (acc, name) =>
+      IrApp(
+        IrLam(name, acc, span),
+        IrGet(IrVar(STATE, span), name, span),
+        span,
+      ),
+    inner,
+  );
+}
+
+function desugarUpdateBlock(
   statements: readonly Statement[],
   scope: Scope,
   final: IrNode,
+  context: 'while' | 'if' | 'returning',
 ): IrNode {
   const [head, ...rest] = statements;
   if (head === undefined) return final;
-  const bound = bindingStatement(head, scope);
+  const here: Scope = {
+    bindings: scope.bindings,
+    assignedLater: union(collectAssignedTargets(rest), scope.assignedLater),
+  };
+  if (context === 'returning') {
+    if (head.type === 'ReturnStatement') {
+      const next = rest[0];
+      if (next !== undefined) {
+        throw new UnsupportedConstructError(
+          'unreachable code after return',
+          spanOf(next),
+        );
+      }
+      if (!head.argument) {
+        throw new UnsupportedConstructError(
+          'return without a value',
+          spanOf(head),
+        );
+      }
+      return desugarExpression(head.argument, here);
+    }
+    if (head.type === 'IfStatement' && ifReturns(head) !== 'never') {
+      const next = rest[0];
+      return desugarReturningIf(
+        head,
+        here,
+        next === undefined ? null : spanOf(next),
+        () =>
+          desugarUpdateBlock(
+            rest,
+            { bindings: scope.bindings, assignedLater: scope.assignedLater },
+            final,
+            'returning',
+          ),
+      );
+    }
+  }
+  const bound = bindingStatement(
+    head,
+    here,
+    context === 'while' ? 'while' : 'if',
+  );
   if (bound) {
     return bound.wrap(
-      desugarLoopBody(
+      desugarUpdateBlock(
         rest,
         { bindings: bound.bindings, assignedLater: scope.assignedLater },
         final,
+        context,
       ),
     );
   }
   const span = spanOf(head);
   switch (head.type) {
     case 'ReturnStatement':
-      throw new UnsupportedConstructError('return inside a while body', span);
-    case 'IfStatement':
       throw new UnsupportedConstructError(
-        'if statement inside a while body — assign a ternary instead',
+        context === 'while'
+          ? 'return inside a while body'
+          : 'return inside an if statement — return once at the end instead',
         span,
       );
     case 'BreakStatement':

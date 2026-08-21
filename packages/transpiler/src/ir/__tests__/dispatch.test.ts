@@ -21,8 +21,15 @@ import {
 
 const s = { start: 0, end: 0 };
 
-function compare(op: PrimOp, left: IrNode, right: IrNode): IrNode {
-  return IrApp(IrApp(IrPrim(op, s), left, s), right, s);
+const resolveIr = (node: IrNode): IrNode => resolveOperators(node).ir;
+
+function compare(
+  op: PrimOp,
+  left: IrNode,
+  right: IrNode,
+  natural = false,
+): IrNode {
+  return IrApp(IrApp(IrPrim(op, s, natural), left, s), right, s);
 }
 
 function expectRejected(node: IrNode, construct: string): void {
@@ -38,31 +45,31 @@ function expectRejected(node: IrNode, construct: string): void {
   expect(error.construct).toBe(construct);
 }
 
-test('integer operands keep the integer equals', () => {
+test('number operands keep the numeric equals, narrowed to naturals', () => {
   const node = compare('equals', IrInt(1, s), IrInt(2, s));
-  expect(resolveOperators(node)).toEqual(node);
+  expect(resolveIr(node)).toEqual(
+    compare('equals', IrInt(1, s, true), IrInt(2, s, true), true),
+  );
 });
 
 test('boolean operands rewrite to the boolean equals', () => {
   expect(
-    resolveOperators(compare('equals', IrBool(true, s), IrBool(false, s))),
+    resolveIr(compare('equals', IrBool(true, s), IrBool(false, s))),
   ).toEqual(compare('boolean-equals', IrBool(true, s), IrBool(false, s)));
   expect(
-    resolveOperators(compare('not-equals', IrBool(true, s), IrBool(false, s))),
+    resolveIr(compare('not-equals', IrBool(true, s), IrBool(false, s))),
   ).toEqual(compare('boolean-not-equals', IrBool(true, s), IrBool(false, s)));
 });
 
 test('one known side is enough — the unknown side follows it', () => {
   const untypedParam = (body: IrNode): IrNode => IrLam('x', body, s);
   expect(
-    resolveOperators(
-      untypedParam(compare('equals', IrVar('x', s), IrInt(0, s))),
-    ),
-  ).toEqual(untypedParam(compare('equals', IrVar('x', s), IrInt(0, s))));
+    resolveIr(untypedParam(compare('equals', IrVar('x', s), IrInt(0, s)))),
+  ).toEqual(
+    untypedParam(compare('equals', IrVar('x', s), IrInt(0, s, true), true)),
+  );
   expect(
-    resolveOperators(
-      untypedParam(compare('equals', IrVar('x', s), IrBool(true, s))),
-    ),
+    resolveIr(untypedParam(compare('equals', IrVar('x', s), IrBool(true, s)))),
   ).toEqual(
     untypedParam(compare('boolean-equals', IrVar('x', s), IrBool(true, s))),
   );
@@ -72,7 +79,7 @@ test('a binding types its variable from the initializer', () => {
   const bind = (init: IrNode, body: IrNode): IrNode =>
     IrApp(IrLam('x', body, s), init, s);
   expect(
-    resolveOperators(
+    resolveIr(
       bind(IrBool(true, s), compare('equals', IrVar('x', s), IrBool(false, s))),
     ),
   ).toEqual(
@@ -103,20 +110,31 @@ test('a lambda parameter shadows an outer binding back to unknown', () => {
       IrLam('x', compare('boolean-equals', IrVar('x', s), IrBool(true, s)), s),
       s,
     ),
-    IrInt(1, s),
+    IrInt(1, s, true),
     s,
   );
-  expect(resolveOperators(node)).toEqual(resolved);
+  expect(resolveIr(node)).toEqual(resolved);
 });
 
 test('prim applications type their result', () => {
   const sum = compare('add', IrVar('a', s), IrVar('b', s));
   const negated = IrApp(IrPrim('not', s), IrVar('a', s), s);
   expect(
-    resolveOperators(IrLam('a', compare('equals', sum, IrVar('a', s)), s)),
-  ).toEqual(IrLam('a', compare('equals', sum, IrVar('a', s)), s));
+    resolveIr(IrLam('a', compare('equals', sum, IrVar('a', s)), s)),
+  ).toEqual(
+    IrLam(
+      'a',
+      compare(
+        'equals',
+        compare('add', IrVar('a', s), IrVar('b', s), true),
+        IrVar('a', s),
+        true,
+      ),
+      s,
+    ),
+  );
   expect(
-    resolveOperators(IrLam('a', compare('equals', negated, IrVar('a', s)), s)),
+    resolveIr(IrLam('a', compare('equals', negated, IrVar('a', s)), s)),
   ).toEqual(IrLam('a', compare('boolean-equals', negated, IrVar('a', s)), s));
 });
 
@@ -127,13 +145,32 @@ test('an if types itself when both branches agree', () => {
     IrLam('x', compare('equals', pick, IrVar('x', s)), s),
     s,
   );
-  expect(resolveOperators(node)).toEqual(node);
+  expect(resolveIr(node)).toEqual(
+    IrLam(
+      'c',
+      IrLam(
+        'x',
+        compare(
+          'equals',
+          IrIf(IrVar('c', s), IrInt(1, s, true), IrInt(2, s, true), s),
+          IrVar('x', s),
+          true,
+        ),
+        s,
+      ),
+      s,
+    ),
+  );
 });
 
 test('a nested comparison is a boolean operand for the outer one', () => {
   const inner = compare('equals', IrInt(1, s), IrInt(2, s));
-  expect(resolveOperators(compare('equals', inner, IrBool(false, s)))).toEqual(
-    compare('boolean-equals', inner, IrBool(false, s)),
+  expect(resolveIr(compare('equals', inner, IrBool(false, s)))).toEqual(
+    compare(
+      'boolean-equals',
+      compare('equals', IrInt(1, s, true), IrInt(2, s, true), true),
+      IrBool(false, s),
+    ),
   );
 });
 
@@ -171,16 +208,25 @@ test('a call site types the comparison inside the called function', () => {
       ),
       s,
     );
-  const resolved = (op: PrimOp, left: IrNode, right: IrNode): IrNode =>
+  const resolved = (
+    op: PrimOp,
+    left: IrNode,
+    right: IrNode,
+    natural = false,
+  ): IrNode =>
     IrApp(
       IrLam('f', IrApp(IrApp(IrVar('f', s), left, s), right, s), s),
-      IrLam('a', IrLam('b', compare(op, IrVar('a', s), IrVar('b', s)), s), s),
+      IrLam(
+        'a',
+        IrLam('b', compare(op, IrVar('a', s), IrVar('b', s), natural), s),
+        s,
+      ),
       s,
     );
-  expect(resolveOperators(program(IrInt(1, s), IrInt(2, s)))).toEqual(
-    resolved('equals', IrInt(1, s), IrInt(2, s)),
+  expect(resolveIr(program(IrInt(1, s), IrInt(2, s)))).toEqual(
+    resolved('equals', IrInt(1, s, true), IrInt(2, s, true), true),
   );
-  expect(resolveOperators(program(IrBool(true, s), IrBool(false, s)))).toEqual(
+  expect(resolveIr(program(IrBool(true, s), IrBool(false, s)))).toEqual(
     resolved('boolean-equals', IrBool(true, s), IrBool(false, s)),
   );
 });
@@ -211,7 +257,7 @@ test('one function compared at two different types is rejected', () => {
 test('self-application is not rejected — no occurs check', () => {
   const selfApply = IrLam('x', IrApp(IrVar('x', s), IrVar('x', s), s), s);
   const omega = IrApp(selfApply, selfApply, s);
-  expect(resolveOperators(omega)).toEqual(omega);
+  expect(resolveIr(omega)).toEqual(omega);
 });
 
 test('two untypeable operands are rejected rather than guessed', () => {
@@ -231,47 +277,52 @@ test('logical operators on booleans keep the boolean terms', () => {
   const conjunction = compare('and', IrBool(true, s), IrBool(false, s));
   const disjunction = compare('or', IrBool(true, s), IrBool(false, s));
   const negation = not(IrBool(true, s));
-  expect(resolveOperators(conjunction)).toEqual(conjunction);
-  expect(resolveOperators(disjunction)).toEqual(disjunction);
-  expect(resolveOperators(negation)).toEqual(negation);
+  expect(resolveIr(conjunction)).toEqual(conjunction);
+  expect(resolveIr(disjunction)).toEqual(disjunction);
+  expect(resolveIr(negation)).toEqual(negation);
 });
 
-test('logical operators on integers rewrite to the truthiness terms', () => {
-  expect(resolveOperators(compare('and', IrInt(5, s), IrInt(3, s)))).toEqual(
-    compare('integer-and', IrInt(5, s), IrInt(3, s)),
+test('logical operators on numbers rewrite to the truthiness terms', () => {
+  expect(resolveIr(compare('and', IrInt(5, s), IrInt(3, s)))).toEqual(
+    compare('integer-and', IrInt(5, s, true), IrInt(3, s, true), true),
   );
-  expect(resolveOperators(compare('or', IrInt(0, s), IrInt(3, s)))).toEqual(
-    compare('integer-or', IrInt(0, s), IrInt(3, s)),
+  expect(resolveIr(compare('or', IrInt(0, s), IrInt(3, s)))).toEqual(
+    compare('integer-or', IrInt(0, s, true), IrInt(3, s, true), true),
   );
-  expect(resolveOperators(not(IrInt(0, s)))).toEqual(
-    IrApp(IrPrim('integer-not', s), IrInt(0, s), s),
+  expect(resolveIr(not(IrInt(0, s)))).toEqual(
+    IrApp(IrPrim('integer-not', s, true), IrInt(0, s, true), s),
   );
 });
 
 test('one known operand types the other side of a logical operator', () => {
   const node = IrLam('x', compare('and', IrVar('x', s), IrInt(1, s)), s);
-  expect(resolveOperators(node)).toEqual(
-    IrLam('x', compare('integer-and', IrVar('x', s), IrInt(1, s)), s),
+  expect(resolveIr(node)).toEqual(
+    IrLam(
+      'x',
+      compare('integer-and', IrVar('x', s), IrInt(1, s, true), true),
+      s,
+    ),
   );
 });
 
-test('&& answers its operand type — a nested && is an integer operand', () => {
+test('&& answers its operand type — a nested && is a number operand', () => {
   const inner = compare('and', IrInt(5, s), IrInt(3, s));
-  expect(resolveOperators(compare('equals', inner, IrInt(3, s)))).toEqual(
+  expect(resolveIr(compare('equals', inner, IrInt(3, s)))).toEqual(
     compare(
       'equals',
-      compare('integer-and', IrInt(5, s), IrInt(3, s)),
-      IrInt(3, s),
+      compare('integer-and', IrInt(5, s, true), IrInt(3, s, true), true),
+      IrInt(3, s, true),
+      true,
     ),
   );
 });
 
 test('! answers a boolean whatever it negates', () => {
   const node = compare('equals', not(IrInt(1, s)), IrBool(false, s));
-  expect(resolveOperators(node)).toEqual(
+  expect(resolveIr(node)).toEqual(
     compare(
       'boolean-equals',
-      IrApp(IrPrim('integer-not', s), IrInt(1, s), s),
+      IrApp(IrPrim('integer-not', s, true), IrInt(1, s, true), s),
       IrBool(false, s),
     ),
   );
@@ -328,9 +379,12 @@ const pointIr = (): IrNode =>
   IrObject([fieldOf('y', IrInt(3, s)), fieldOf('x', IrInt(2, s))], s);
 
 test('a property access resolves to an invoke on the sorted slot', () => {
-  expect(resolveOperators(IrGet(pointIr(), 'x', s))).toEqual(
+  expect(resolveIr(IrGet(pointIr(), 'x', s))).toEqual(
     IrInvoke(
-      IrObject([fieldOf('x', IrInt(2, s)), fieldOf('y', IrInt(3, s))], s),
+      IrObject(
+        [fieldOf('x', IrInt(2, s, true)), fieldOf('y', IrInt(3, s, true))],
+        s,
+      ),
       'x',
       0,
       2,
@@ -367,7 +421,11 @@ test('this inside a method is typed as the object itself', () => {
     IrLam(
       'a',
       IrApp(
-        IrApp(IrPrim('add', s), IrInvoke(IrVar('this', s), 'x', 1, 2, s), s),
+        IrApp(
+          IrPrim('add', s, true),
+          IrInvoke(IrVar('this', s), 'x', 1, 2, s),
+          s,
+        ),
         IrVar('a', s),
         s,
       ),
@@ -375,16 +433,19 @@ test('this inside a method is typed as the object itself', () => {
     ),
     s,
   );
-  expect(resolveOperators(node)).toEqual(
+  expect(resolveIr(node)).toEqual(
     IrApp(
       IrInvoke(
-        IrObject([methodOf('m', resolvedMethod), fieldOf('x', IrInt(2, s))], s),
+        IrObject(
+          [methodOf('m', resolvedMethod), fieldOf('x', IrInt(2, s, true))],
+          s,
+        ),
         'm',
         0,
         2,
         s,
       ),
-      IrInt(1, s),
+      IrInt(1, s, true),
       s,
     ),
   );
@@ -392,10 +453,13 @@ test('this inside a method is typed as the object itself', () => {
 
 test('a call site shapes the object parameter it accesses', () => {
   const node = IrApp(IrLam('o', IrGet(IrVar('o', s), 'x', s), s), pointIr(), s);
-  expect(resolveOperators(node)).toEqual(
+  expect(resolveIr(node)).toEqual(
     IrApp(
       IrLam('o', IrInvoke(IrVar('o', s), 'x', 0, 2, s), s),
-      IrObject([fieldOf('x', IrInt(2, s)), fieldOf('y', IrInt(3, s))], s),
+      IrObject(
+        [fieldOf('x', IrInt(2, s, true)), fieldOf('y', IrInt(3, s, true))],
+        s,
+      ),
       s,
     ),
   );
@@ -465,4 +529,41 @@ test('an object as a condition is rejected', () => {
     IrIf(pointIr(), IrInt(1, s), IrInt(2, s), s),
     'a condition must be a boolean — got an object { x, y }',
   );
+});
+
+test('subtraction keeps its numbers integer', () => {
+  const node = compare('subtract', IrInt(2, s), IrInt(3, s));
+  expect(resolveIr(node)).toEqual(node);
+});
+
+test('negation keeps its number integer', () => {
+  const node = IrApp(IrPrim('negate', s), IrInt(2, s), s);
+  expect(resolveIr(node)).toEqual(node);
+});
+
+test('a negative literal keeps the numbers it meets integer', () => {
+  const node = compare('add', IrInt(-2, s), IrInt(3, s));
+  expect(resolveIr(node)).toEqual(node);
+});
+
+test('a subtraction operand widens the function it flows into', () => {
+  const node = IrApp(
+    IrLam('x', compare('add', IrVar('x', s), IrInt(1, s)), s),
+    compare('subtract', IrInt(5, s), IrInt(3, s)),
+    s,
+  );
+  expect(resolveIr(node)).toEqual(node);
+});
+
+test('resolveOperators reports the program result kind', () => {
+  expect(
+    resolveOperators(compare('add', IrInt(2, s), IrInt(3, s))).result,
+  ).toBe('natural');
+  expect(
+    resolveOperators(compare('subtract', IrInt(2, s), IrInt(3, s))).result,
+  ).toBe('integer');
+  expect(
+    resolveOperators(compare('lesser', IrInt(2, s), IrInt(3, s))).result,
+  ).toBe('boolean');
+  expect(resolveOperators(IrLam('x', IrVar('x', s), s)).result).toBe(null);
 });

@@ -568,6 +568,190 @@ test('a let declared inside a while body is a per-iteration local, not state', (
   expect(packs).toEqual([['a', 'b']]);
 });
 
+test('an if statement over one assigned variable rebinds it from an IrIf', () => {
+  const rebind = (value: IrNode): IrNode =>
+    IrApp(IrLam('x', IrVar('x', s), s), value, s);
+  expectIr(
+    'let x = 1; if (x < 2) { x = 2 } else { x = 3 } x',
+    IrApp(
+      IrLam(
+        'x',
+        rebind(
+          IrIf(
+            binary('lesser', IrVar('x', s), IrInt(2, s)),
+            rebind(IrInt(2, s)),
+            rebind(IrInt(3, s)),
+            s,
+          ),
+        ),
+        s,
+      ),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('an if without an else keeps the variable unchanged on the other branch', () => {
+  const rebind = (value: IrNode): IrNode =>
+    IrApp(IrLam('x', IrVar('x', s), s), value, s);
+  expectIr(
+    'let x = 1; if (x < 2) { x = 2 } x',
+    IrApp(
+      IrLam(
+        'x',
+        rebind(
+          IrIf(
+            binary('lesser', IrVar('x', s), IrInt(2, s)),
+            rebind(IrInt(2, s)),
+            IrVar('x', s),
+            s,
+          ),
+        ),
+        s,
+      ),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('an if assigning two variables rebinds them from a record state', () => {
+  const property = (name: string): IrProperty => ({
+    name,
+    value: IrVar(name, s),
+    method: false,
+    span: s,
+  });
+  const pack = IrObject([property('a'), property('b')], s);
+  const unpack = (inner: IrNode): IrNode =>
+    IrApp(
+      IrLam(
+        'a',
+        IrApp(IrLam('b', inner, s), IrGet(IrVar('#state', s), 'b', s), s),
+        s,
+      ),
+      IrGet(IrVar('#state', s), 'a', s),
+      s,
+    );
+  expectIr(
+    'let a = 1; let b = 2; if (a < b) { a = 3 } else { b = 4 } a',
+    IrApp(
+      IrLam(
+        'a',
+        IrApp(
+          IrLam(
+            'b',
+            IrApp(
+              IrLam('#state', unpack(IrVar('a', s)), s),
+              IrIf(
+                binary('lesser', IrVar('a', s), IrVar('b', s)),
+                IrApp(IrLam('a', pack, s), IrInt(3, s), s),
+                IrApp(IrLam('b', pack, s), IrInt(4, s), s),
+                s,
+              ),
+              s,
+            ),
+            s,
+          ),
+          IrInt(2, s),
+          s,
+        ),
+        s,
+      ),
+      IrInt(1, s),
+      s,
+    ),
+  );
+});
+
+test('a guard if desugars exactly like the ternary', () => {
+  expect(
+    withoutSpans(desugar('x => { if (x < 0) { return 0 } return x + 1 }')),
+  ).toEqual(withoutSpans(desugar('x => { return x < 0 ? 0 : x + 1 }')));
+});
+
+test('an if whose branches both return is the block tail', () => {
+  expectIr(
+    'x => { if (x < 0) { return 0 } else { return 1 } }',
+    IrLam(
+      'x',
+      IrIf(
+        binary('lesser', IrVar('x', s), IrInt(0, s)),
+        IrInt(0, s),
+        IrInt(1, s),
+        s,
+      ),
+      s,
+    ),
+  );
+});
+
+test('a sometimes-returning if binds the continuation once as a join', () => {
+  const jump = IrApp(IrVar('#join', s), IrVar('x', s), s);
+  const rebindThenJump = (value: number): IrNode =>
+    IrApp(IrLam('x', jump, s), IrInt(value, s), s);
+  expectIr(
+    'a => { let x = a; if (x < 9) { if (x < 0) { return 0 } x = 1 } else { x = 2 } return x + 7 }',
+    IrLam(
+      'a',
+      IrApp(
+        IrLam(
+          'x',
+          IrApp(
+            IrLam(
+              '#join',
+              IrIf(
+                binary('lesser', IrVar('x', s), IrInt(9, s)),
+                IrIf(
+                  binary('lesser', IrVar('x', s), IrInt(0, s)),
+                  IrInt(0, s),
+                  rebindThenJump(1),
+                  s,
+                ),
+                rebindThenJump(2),
+                s,
+              ),
+              s,
+            ),
+            IrLam('x', binary('add', IrVar('x', s), IrInt(7, s)), s),
+            s,
+          ),
+          s,
+        ),
+        IrVar('a', s),
+        s,
+      ),
+      s,
+    ),
+  );
+});
+
+test('a join with no assigned state takes an ignored placeholder', () => {
+  const jump = IrApp(IrVar('#join', s), IrLam('#x', IrVar('#x', s), s), s);
+  expectIr(
+    'a => { if (a) { if (a) { return 1 } } return 2 }',
+    IrLam(
+      'a',
+      IrApp(
+        IrLam(
+          '#join',
+          IrIf(
+            IrVar('a', s),
+            IrIf(IrVar('a', s), IrInt(1, s), jump, s),
+            jump,
+            s,
+          ),
+          s,
+        ),
+        IrLam('#unused', IrInt(2, s), s),
+        s,
+      ),
+      s,
+    ),
+  );
+});
+
 const unsupported: readonly (readonly [string, string, string?])[] = [
   ['1.5', 'non-integer literal 1.5', '1.5'],
   ['a == b', '== — use ==='],
@@ -631,15 +815,33 @@ const unsupported: readonly (readonly [string, string, string?])[] = [
   ['const x = 1;', 'program without a final result expression'],
   ['', 'program without a final result expression'],
   ['1; 2', 'expression statement whose result is discarded', '1;'],
-  ['if (x) y;', 'IfStatement'],
+  ['if (x) y;', 'program without a final result expression'],
+  [
+    'let x = 1; if (x < 2) {} x',
+    'if whose branches assign no variable — the statement has no effect',
+  ],
+  [
+    'a => { if (a) { x = 1 } else { return 2 } return a }',
+    'assignment to x, which is not declared',
+  ],
+  [
+    'a => { if (a) { return 1 } else { return 2 } return 3 }',
+    'unreachable code after return',
+    'return 3',
+  ],
+  ['a => { let x = 0; if (a) { x = 1 } }', 'block body without a final return'],
+  [
+    'a => { let x = 0; if (a) { if (a) { return 1 } x = 1 } }',
+    'block body without a final return',
+  ],
+  [
+    'a => { let x = a; while (x < 3) { if (a) { return x } x = x + 1 } return x }',
+    'return inside a while body',
+  ],
   ['while (x) {}', 'program without a final result expression'],
   [
     'let x = 1; while (x < 3) {} x',
     'while whose body assigns no variable — the loop can never progress',
-  ],
-  [
-    'let x = 1; while (x < 3) { if (x === 1) { x = 2; } } x',
-    'if statement inside a while body — assign a ternary instead',
   ],
   [
     'a => { let x = a; while (x < 3) { return x } return x }',

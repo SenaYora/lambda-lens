@@ -6,7 +6,7 @@ import { Provider } from 'react-redux';
 import { App } from '@/App';
 import { store } from '@/state';
 
-import './main.scss';
+import './styles/main.scss';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root element');

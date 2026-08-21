@@ -31,14 +31,15 @@ belongs to instead of quietly building it.
 - Objects as records, field access
 - Destructuring
 - Signed integers
-- `switch`, early `return`
+- `switch`, early `return` — early `return` done 2026-08-21, see the statement
+  decisions below
 - Strings as lists of encoded characters
 
 ## Tier 3 — effects _(speculative)_
 
 - Mutation via store-passing or state monad
-- Loops desugared to recursion — `while` done 2026-08-21, see the loop decisions
-  below
+- Loops desugared to recursion — `while` and `if` statements done 2026-08-21,
+  see the statement decisions below
 - `async` / promises
 
 Tier 3 may never ship. Do not treat it as planned work.
@@ -51,7 +52,7 @@ ripples through the transpiler, the test suite, and the diagram's readability.
 | Concept   | Encoding                                                                                                                                                                                                                                                                                                                                                                     | Decided    |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | Booleans  | Church (`λt.λf.t` / `λt.λf.f`)                                                                                                                                                                                                                                                                                                                                               | pending    |
-| Numbers   | Signed integers as a pair of naturals `a−b`                                                                                                                                                                                                                                                                                                                                  | 2026-08-19 |
+| Numbers   | Signed integers as a pair of naturals `a−b`; narrowed to bare Church naturals wherever nothing signed reaches them — a negative literal, `-` or unary negation widens its whole value flow to integers (natural monus would answer 0 where JS answers -1), decided per flow by the same type unification that dispatches operators (narrowing 2026-08-21)                    | 2026-08-19 |
 | Lists     | Church right fold (`[a,b] = λc n. c a (c b n)`) — `map`/`filter`/`reduce` need no Y and the trace is shaped like the data; `TAIL`/indexing pay `PREDECESSOR`'s pair-trick, `HEAD NIL` diverges                                                                                                                                                                               | 2026-08-20 |
 | Recursion | Y combinator — normal order lets it terminate, and core's `WHILE` and `DIVIDE` already commit to it                                                                                                                                                                                                                                                                          | 2026-08-20 |
 | Strings   | List of 8-bit chars, a char being the list of its 8 bits MSB-first (Tromp's convention) — list operations work on strings unchanged; equality folds one operand into a matcher, no Y needed                                                                                                                                                                                  | 2026-08-20 |
@@ -108,7 +109,7 @@ Costs: every boxed value carries one extra pair layer in the diagram, and every
 dispatching operator adds tag-branch plumbing to the trace — the reason boxing
 stays selective rather than becoming the uniform representation.
 
-### Loop decisions (JavaScript) _(2026-08-21)_
+### Statement decisions (JavaScript) _(2026-08-21)_
 
 `while` transpiles to core's `WHILE` (Y-based). The variables the body assigns
 are the loop state: one variable rides bare, several ride as a record object
@@ -117,6 +118,25 @@ body become functions of that state and the statements after the loop are
 rebound to what the loop returns; nested `while` loops thread outer state
 through both. State typing is loop-invariant — a variable keeps one type across
 iterations.
+
+`if` / `else if` / `else` statements are the same state update without the
+combinator: the variables the branches assign are rebound from an `IF` whose
+branches each end by producing the state; a missing `else` is the identity
+update. A branch that assigns nothing on both sides rejects — the statement has
+no effect.
+
+Early `return` inside an `if` _(2026-08-21)_ desugars by shape, so the
+continuation is never written out more than once. Both branches always return: a
+plain `IF` of the two branch bodies — nothing may follow. One branch always
+returns, the other never: the code after the `if` becomes the non-returning side
+(a guard is _literally_ its ternary). A branch that only sometimes returns: the
+code after the `if` is bound once as a join `λstate…. rest` (`#join`);
+fall-through paths call it with their current state, returning paths yield the
+function's answer directly — sharing instead of the exponential inlining naive
+continuation-duplication would cost. A function body must return on every path;
+code after a fully-returning `if` is unreachable and rejects. `return` inside a
+`while` body stays rejected — the escape would have to cross the `WHILE`
+combinator (tagged loop state or full CPS), which is not worth the trace noise.
 
 What came with it:
 
@@ -132,9 +152,9 @@ What came with it:
   body counts wholesale — the next iteration runs "later") is rejected:
   JavaScript's closure would see the mutation, the emitted term would keep the
   value it closed over. Capture after the last assignment is fine.
-- Inside a loop body: `let`/`const` are per-iteration locals, nested `while`
-  works, and `if` statements reject with a hint to assign a ternary instead —
-  same expressiveness, one construct. `break`, `continue` and `return` reject.
+- Inside a loop body or if branch: `let`/`const` are block locals (per iteration
+  in a loop), and `while` and `if` nest freely. `break` and `continue` reject;
+  `return` rejects in loop bodies only.
 - A body that assigns no variable rejects — the loop can never progress — and a
   `while` in tail position rejects like any binding: the program still needs a
   result expression.

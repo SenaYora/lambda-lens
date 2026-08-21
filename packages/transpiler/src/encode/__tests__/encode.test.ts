@@ -34,7 +34,7 @@ import { spanAt } from '../../provenance';
 import { encode } from '../encode';
 
 const s = { start: 0, end: 0 };
-const { booleans, integers, objects } = churchEncoding;
+const { booleans, integers, naturals, objects } = churchEncoding;
 
 const normalForm = (term: Term, maxSteps = 500_000): Term => {
   const trace = reduce(term, { maxSteps });
@@ -83,6 +83,51 @@ test('literals encode to their church values', () => {
   expect(alphaEquivalent(encode(IrBool(false, s)).term, booleans.FALSE)).toBe(
     true,
   );
+});
+
+test('a natural literal encodes to its bare church numeral', () => {
+  const { term, notation } = encode(IrInt(3, s, true));
+  expect(alphaEquivalent(term, naturals.fromNatural(3))).toBe(true);
+  expect(notation).toEqual([
+    { path: [], glyph: { kind: 'natural', label: '3' } },
+  ]);
+});
+
+test('natural prims encode to the natural operators', () => {
+  const { term, notation } = encode(
+    IrApp(
+      IrApp(IrPrim('add', s, true), IrInt(1, s, true), s),
+      IrInt(2, s, true),
+      s,
+    ),
+  );
+  const expected = App(
+    naturals.ADD,
+    naturals.fromNatural(1),
+    naturals.fromNatural(2),
+  );
+  expect(alphaEquivalent(term, expected)).toBe(true);
+  expect(naturals.readNatural(normalForm(term))).toBe(3);
+  expect(notation[0]).toEqual({
+    path: ['fn', 'fn'],
+    glyph: { kind: 'operator', label: '+' },
+    result: 'natural',
+  });
+});
+
+test('natural truthiness prims use the natural IS_ZERO', () => {
+  const conjunction = encode(
+    IrApp(
+      IrApp(IrPrim('integer-and', s, true), IrInt(5, s, true), s),
+      IrInt(3, s, true),
+      s,
+    ),
+  ).term;
+  expect(naturals.readNatural(normalForm(conjunction))).toBe(3);
+  const not = encode(
+    IrApp(IrPrim('integer-not', s, true), IrInt(0, s, true), s),
+  ).term;
+  expect(booleans.readBoolean(normalForm(not))).toBe(true);
 });
 
 test('addition keeps its structure and reduces to its value', () => {

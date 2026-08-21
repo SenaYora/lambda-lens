@@ -85,7 +85,6 @@ export const App = () => {
                     position="absolute"
                     top="8%"
                     style={{
-                      backgroundColor: 'black',
                       transform: 'translate(-4px, -50%)',
                     }}
                   >
@@ -107,7 +106,6 @@ export const App = () => {
                     left={'50%'}
                     style={{
                       borderRadius: '100%',
-                      backgroundColor: 'black',
                       transform: 'translate(-50%, -50%)',
                     }}
                   >

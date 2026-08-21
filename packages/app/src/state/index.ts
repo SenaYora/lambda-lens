@@ -1,5 +1,9 @@
 export { useAppDispatch, useAppSelector } from './hooks';
+export { selectCompactNotation } from './notation/notationSlice';
+export { compactNotationToggled } from './notation/notationThunks';
 export {
+  selectCurrentCaption,
+  selectCurrentGlyphs,
   selectCurrentStep,
   selectCurrentTerm,
   selectRunOutcome,

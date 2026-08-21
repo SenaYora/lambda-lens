@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
+import { notationSlice } from '../../notation/notationSlice';
 import { sourceSlice } from '../../source/sourceSlice';
 import { selectTranspileResult } from '../../transpile/transpileSelectors';
 import {
+  selectCurrentGlyphs,
   selectCurrentStep,
   selectCurrentTerm,
+  selectNotationTrace,
   selectStepCount,
   selectTrace,
 } from '../runSelectors';
 import { runSlice } from '../runSlice';
 
-const stateFor = (text: string, stepIndex = 0) => ({
+const stateFor = (text: string, stepIndex = 0, compact = false) => ({
+  [notationSlice.reducerPath]: { compact },
   [runSlice.reducerPath]: { stepIndex },
   [sourceSlice.reducerPath]: { text },
 });
@@ -57,5 +61,35 @@ describe('selectCurrentTerm', () => {
 
   it('is null when the source does not transpile', () => {
     expect(selectCurrentTerm(stateFor('const ='))).toBeNull();
+  });
+});
+
+describe('compact notation', () => {
+  const arithmetic = '1 + 2;';
+
+  it('steps through notation frames instead of raw steps', () => {
+    const frames = selectNotationTrace(stateFor(arithmetic))!.frames;
+    const compactCount = selectStepCount(stateFor(arithmetic, 0, true));
+
+    expect(compactCount).toBe(frames.length - 1);
+    expect(compactCount).toBeLessThan(selectStepCount(stateFor(arithmetic)));
+  });
+
+  it('serves the frame term and its glyph table', () => {
+    const state = stateFor(arithmetic, 0, true);
+    const trace = selectTrace(state)!;
+    const count = selectStepCount(state);
+    const last = stateFor(arithmetic, count, true);
+
+    expect(selectCurrentGlyphs(state)!.size).toBe(3);
+    expect(selectCurrentTerm(last)).toBe(trace.result);
+    expect(selectCurrentGlyphs(last)!.get('')).toEqual({
+      kind: 'natural',
+      label: '3',
+    });
+  });
+
+  it('serves no glyphs in full mode', () => {
+    expect(selectCurrentGlyphs(stateFor(arithmetic))).toBeNull();
   });
 });

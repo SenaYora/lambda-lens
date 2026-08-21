@@ -363,7 +363,7 @@ test('a program transpiles to a term and reduces to its value', () => {
   if (!result.ok) return;
   const trace = reduce(result.term, { maxSteps: 100_000 });
   expect(trace.outcome).toBe('normal-form');
-  expect(churchEncoding.integers.readInteger(trace.result)).toBe(3);
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(3);
   expect(result.provenance.get('')).toBeDefined();
 });
 
@@ -395,7 +395,7 @@ test('a while over one variable reduces to its final value', () => {
   if (!result.ok) return;
   const trace = reduce(result.term, { maxSteps: 500_000 });
   expect(trace.outcome).toBe('normal-form');
-  expect(churchEncoding.integers.readInteger(trace.result)).toBe(3);
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(3);
 });
 
 test('a while over two variables computes 2 + 3 by countdown', () => {
@@ -406,7 +406,7 @@ test('a while over two variables computes 2 + 3 by countdown', () => {
   if (!result.ok) return;
   const trace = reduce(result.term, { maxSteps: 500_000 });
   expect(trace.outcome).toBe('normal-form');
-  expect(churchEncoding.integers.readInteger(trace.result)).toBe(5);
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(5);
 });
 
 test('a while condition that never turns false exhausts the budget', () => {
@@ -435,8 +435,8 @@ test('a while body that changes a variable to another type is rejected', () => {
   expect(result.error.kind).toBe('unsupported-construct');
 });
 
-// The construct the "assign a ternary instead" diagnostic points at,
-// exercised end to end: a branching loop body written as one assignment.
+// A branching loop body written as one ternary assignment — the same
+// program as the if-statement collatz below, one construct instead of two.
 // n stays tiny on purpose: each iteration re-derives the unreduced state
 // chain under normal order, so division-heavy loops grow steeply — n = 4
 // is ~7k steps where n = 6 is out of reach for a unit test.
@@ -448,5 +448,86 @@ test('collatz of 4 counts its 2 steps with a ternary assignment', () => {
   if (!result.ok) return;
   const trace = reduce(result.term, { maxSteps: 100_000 });
   expect(trace.outcome).toBe('normal-form');
-  expect(churchEncoding.integers.readInteger(trace.result)).toBe(2);
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(2);
+});
+
+test('an if/else statement reduces to the taken branch', () => {
+  const result = javascriptToTerm(
+    'let x = 5; if (x < 3) { x = 1 } else { x = 2 } x',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 100_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(2);
+});
+
+test('an else-if chain picks the first passing branch', () => {
+  const result = javascriptToTerm(
+    'let x = 0; let n = 5; if (n < 3) { x = 1 } else if (n < 10) { x = 2 } else { x = 3 } x',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 100_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(2);
+});
+
+test('collatz of 4 also runs with an if statement in the loop body', () => {
+  const result = javascriptToTerm(
+    'let n = 4; let steps = 0; while (n !== 1) { if (n % 2 === 0) { n = n / 2 } else { n = 3 * n + 1 } steps = steps + 1 } steps',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 200_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.naturals.readNatural(trace.result)).toBe(2);
+});
+
+test('an early-return guard reduces like its ternary', () => {
+  const result = javascriptToTerm(
+    'const abs = n => { if (n < 0) { return -n } return n }; abs(-5)',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 100_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.integers.readInteger(trace.result)).toBe(5);
+});
+
+test('a mixed early return joins and reduces on every path', () => {
+  const evaluate = (argument: number): number | null => {
+    const result = javascriptToTerm(
+      `const f = a => { let x = a; if (x < 9) { if (x < 0) { return 0 } x = 1 } else { x = 2 } return x + 7 }; f(${argument})`,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return null;
+    const trace = reduce(result.term, { maxSteps: 200_000 });
+    expect(trace.outcome).toBe('normal-form');
+    return churchEncoding.naturals.readNatural(trace.result);
+  };
+  expect(evaluate(-1)).toBe(0);
+  expect(evaluate(3)).toBe(8);
+  expect(evaluate(20)).toBe(9);
+});
+
+test('a recursive function returns early from its base case', () => {
+  const result = javascriptToTerm(
+    'function fact(n) { if (n === 0) { return 1 } return n * fact(n - 1) } fact(3)',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const trace = reduce(result.term, { maxSteps: 2_000_000 });
+  expect(trace.outcome).toBe('normal-form');
+  expect(churchEncoding.integers.readInteger(trace.result)).toBe(6);
+});
+
+test('the zero-state join placeholder emits no notation glyph', () => {
+  const result = javascriptToTerm(
+    'const f = a => { if (a) { if (a) { return 1 } } return 2 }; f(true)',
+  );
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const labels = result.notation.map(seed => seed.glyph.label).sort();
+  expect(labels).toEqual(['1', '2', 'true']);
 });

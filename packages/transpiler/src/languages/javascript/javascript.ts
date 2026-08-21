@@ -2,13 +2,23 @@ import type { Term } from '@lambda-lens/core';
 
 import { type Diagnostic, UnsupportedConstructError } from '../../diagnostics';
 import { encode, type EncodeOptions } from '../../encode';
-import { freeVariables, type IrNode, resolveOperators } from '../../ir';
+import {
+  freeVariables,
+  type IrNode,
+  resolveOperators,
+  type ValueKind,
+} from '../../ir';
+import type { NotationSeed } from '../../notation';
 import type { Provenance } from '../../provenance';
 import { desugarProgram } from './desugar';
 import { parseJavaScript } from './parse';
 
 export type JavaScriptToIrResult =
-  | { readonly ok: true; readonly ir: IrNode }
+  | {
+      readonly ok: true;
+      readonly ir: IrNode;
+      readonly result: ValueKind | null;
+    }
   | { readonly ok: false; readonly error: Diagnostic };
 
 export type JavaScriptToTermResult =
@@ -16,6 +26,8 @@ export type JavaScriptToTermResult =
       readonly ok: true;
       readonly term: Term;
       readonly provenance: Provenance;
+      readonly notation: readonly NotationSeed[];
+      readonly result: ValueKind | null;
     }
   | { readonly ok: false; readonly error: Diagnostic };
 
@@ -26,7 +38,6 @@ export function javascriptToIr(source: string): JavaScriptToIrResult {
     const ir = desugarProgram(parsed.program);
     const [unbound] = freeVariables(ir);
     if (unbound) {
-      // Only a shorthand method binds `this`; anywhere else it is free.
       if (unbound.name === 'this') {
         return {
           ok: false,
@@ -46,7 +57,8 @@ export function javascriptToIr(source: string): JavaScriptToIrResult {
         },
       };
     }
-    return { ok: true, ir: resolveOperators(ir) };
+    const resolved = resolveOperators(ir);
+    return { ok: true, ir: resolved.ir, result: resolved.result };
   } catch (error) {
     if (error instanceof UnsupportedConstructError) {
       return {
@@ -66,8 +78,8 @@ export function javascriptToTerm(
   source: string,
   options?: EncodeOptions,
 ): JavaScriptToTermResult {
-  const result = javascriptToIr(source);
-  if (!result.ok) return result;
-  const { term, provenance } = encode(result.ir, options);
-  return { ok: true, term, provenance };
+  const resolved = javascriptToIr(source);
+  if (!resolved.ok) return resolved;
+  const { term, provenance, notation } = encode(resolved.ir, options);
+  return { ok: true, term, provenance, notation, result: resolved.result };
 }

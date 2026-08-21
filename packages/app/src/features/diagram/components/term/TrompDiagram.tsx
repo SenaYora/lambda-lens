@@ -1,16 +1,32 @@
 import { type Ref, useMemo } from 'react';
 
-import type { Term } from '@lambda-lens/core';
+import type { GlyphTable, Term } from '@lambda-lens/core';
 import { layoutTerm, renderSvg } from '@lambda-lens/diagram';
+
+const groupColors = 8;
 
 type TrompDiagramProps = {
   term: Term;
   label: string;
+  glyphs?: GlyphTable | null;
+  colorized?: boolean;
   ref?: Ref<HTMLDivElement>;
 };
 
-export const TrompDiagram = ({ term, label, ref }: TrompDiagramProps) => {
-  const svg = useMemo(() => renderSvg(layoutTerm(term)), [term]);
+export const TrompDiagram = ({
+  term,
+  label,
+  glyphs = null,
+  colorized = false,
+  ref,
+}: TrompDiagramProps) => {
+  const svg = useMemo(
+    () =>
+      renderSvg(layoutTerm(term, glyphs ?? undefined), {
+        groupColors: colorized ? groupColors : undefined,
+      }),
+    [term, glyphs, colorized],
+  );
 
   return (
     <div

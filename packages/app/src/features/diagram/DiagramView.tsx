@@ -1,12 +1,17 @@
-import { Box, Flex } from '@radix-ui/themes';
+import { Badge, Box, Flex } from '@radix-ui/themes';
 import { type ComponentPropsWithoutRef, useRef, useState } from 'react';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 
 import {
+  compactNotationToggled,
+  selectCompactNotation,
+  selectCurrentCaption,
+  selectCurrentGlyphs,
   selectCurrentTerm,
   selectRunOutcome,
   selectSourceText,
   selectTranspileResult,
+  useAppDispatch,
   useAppSelector,
 } from '@/state';
 
@@ -21,13 +26,17 @@ import { usePlayback } from './hooks/usePlayback';
 type DiagramViewProps = ComponentPropsWithoutRef<'div'>;
 
 export const DiagramView = (props: DiagramViewProps) => {
+  const dispatch = useAppDispatch();
   const source = useAppSelector(selectSourceText);
   const result = useAppSelector(selectTranspileResult);
   const term = useAppSelector(selectCurrentTerm);
+  const glyphs = useAppSelector(selectCurrentGlyphs);
+  const caption = useAppSelector(selectCurrentCaption);
   const outcome = useAppSelector(selectRunOutcome);
+  const compactNotation = useAppSelector(selectCompactNotation);
   const playback = usePlayback();
   const diagramRef = useRef<HTMLDivElement>(null);
-  const [compactNotation, setCompactNotation] = useState(true);
+  const [colorizeGroups, setColorizeGroups] = useState(true);
 
   if (!result.ok) {
     return (
@@ -61,6 +70,8 @@ export const DiagramView = (props: DiagramViewProps) => {
             <TrompDiagram
               ref={diagramRef}
               term={term}
+              glyphs={glyphs}
+              colorized={colorizeGroups}
               label={`Tromp diagram of the term at step ${playback.step}`}
             />
           </TransformComponent>
@@ -79,9 +90,20 @@ export const DiagramView = (props: DiagramViewProps) => {
           <Box position="absolute" top="3" left="3">
             <DisplayControls
               compactNotation={compactNotation}
-              onCompactNotationChange={setCompactNotation}
+              onCompactNotationChange={enabled =>
+                dispatch(compactNotationToggled(enabled))
+              }
+              colorizeGroups={colorizeGroups}
+              onColorizeGroupsChange={setColorizeGroups}
             />
           </Box>
+          {caption !== null && (
+            <Box position="absolute" bottom="3" left="3">
+              <Badge variant="soft" color="gray" size="2">
+                {caption}
+              </Badge>
+            </Box>
+          )}
           <Box position="absolute" bottom="3" right="3">
             <ZoomControls fitTarget={diagramRef} />
           </Box>

@@ -5,6 +5,7 @@ import {
   IrFix,
   type IrGet,
   IrIf,
+  IrInt,
   IrInvoke,
   IrLam,
   type IrNode,
@@ -15,13 +16,45 @@ import {
 } from './ir';
 
 type Type =
-  | { readonly kind: 'integer' }
+  | { readonly kind: 'number'; readonly width: Width }
   | { readonly kind: 'boolean' }
   | { readonly kind: 'arrow'; readonly param: Type; readonly result: Type }
   | { readonly kind: 'record'; readonly fields: ReadonlyMap<string, Type> }
   | { readonly kind: 'variable'; binding: Type | null };
 
-const INTEGER: Type = { kind: 'integer' };
+interface Width {
+  integer: boolean;
+  parent: Width | null;
+}
+
+function freshWidth(integer = false): Width {
+  return { integer, parent: null };
+}
+
+function widthRoot(width: Width): Width {
+  let current = width;
+  while (current.parent) current = current.parent;
+  return current;
+}
+
+function mergeWidths(a: Width, b: Width): void {
+  const left = widthRoot(a);
+  const right = widthRoot(b);
+  if (left === right) return;
+  right.parent = left;
+  left.integer = left.integer || right.integer;
+}
+
+function isNatural(width: Width): boolean {
+  return !widthRoot(width).integer;
+}
+
+function numberOf(width: Width): Type {
+  return { kind: 'number', width };
+}
+
+export type ValueKind = 'natural' | 'integer' | 'boolean';
+
 const BOOLEAN: Type = { kind: 'boolean' };
 
 function arrow(param: Type, result: Type): Type {
@@ -93,6 +126,10 @@ function unify(a: Type, b: Type, seen: Map<Type, Set<Type>> = new Map()): void {
     }
     return;
   }
+  if (left.kind === 'number' && right.kind === 'number') {
+    mergeWidths(left.width, right.width);
+    return;
+  }
   if (left.kind === right.kind) return;
   throw new TypeConflict(left, right);
 }
@@ -100,7 +137,7 @@ function unify(a: Type, b: Type, seen: Map<Type, Set<Type>> = new Map()): void {
 function describe(type: Type): string {
   const resolved = resolve(type);
   switch (resolved.kind) {
-    case 'integer':
+    case 'number':
       return 'a number';
     case 'boolean':
       return 'a boolean';
@@ -129,30 +166,40 @@ function unifyOrReject(a: Type, b: Type, span: SourceSpan): void {
   }
 }
 
-const INTEGER_OPERATOR = arrow(INTEGER, arrow(INTEGER, INTEGER));
-const COMPARISON = arrow(INTEGER, arrow(INTEGER, BOOLEAN));
 const BOOLEAN_OPERATOR = arrow(BOOLEAN, arrow(BOOLEAN, BOOLEAN));
 
 type DispatchedOp = 'equals' | 'not-equals' | 'and' | 'or' | 'not';
 
-const PRIM_SIGNATURES: Record<Exclude<PrimOp, DispatchedOp>, Type> = {
-  add: INTEGER_OPERATOR,
-  subtract: INTEGER_OPERATOR,
-  multiply: INTEGER_OPERATOR,
-  divide: INTEGER_OPERATOR,
-  modulo: INTEGER_OPERATOR,
-  exponent: INTEGER_OPERATOR,
-  negate: arrow(INTEGER, INTEGER),
-  lesser: COMPARISON,
-  'lesser-or-equal': COMPARISON,
-  greater: COMPARISON,
-  'greater-or-equal': COMPARISON,
-  'integer-and': INTEGER_OPERATOR,
-  'integer-or': INTEGER_OPERATOR,
-  'integer-not': arrow(INTEGER, BOOLEAN),
-  'boolean-equals': BOOLEAN_OPERATOR,
-  'boolean-not-equals': BOOLEAN_OPERATOR,
-};
+type NumericOp = Exclude<
+  PrimOp,
+  DispatchedOp | 'boolean-equals' | 'boolean-not-equals'
+>;
+
+const WIDENING_OPS: ReadonlySet<PrimOp> = new Set(['subtract', 'negate']);
+
+function numericSignature(op: NumericOp, width: Width): Type {
+  const operand = numberOf(width);
+  switch (op) {
+    case 'add':
+    case 'subtract':
+    case 'multiply':
+    case 'divide':
+    case 'modulo':
+    case 'exponent':
+    case 'integer-and':
+    case 'integer-or':
+      return arrow(operand, arrow(operand, operand));
+    case 'negate':
+      return arrow(operand, operand);
+    case 'lesser':
+    case 'lesser-or-equal':
+    case 'greater':
+    case 'greater-or-equal':
+      return arrow(operand, arrow(operand, BOOLEAN));
+    case 'integer-not':
+      return arrow(operand, BOOLEAN);
+  }
+}
 
 const OPERATORS: Record<DispatchedOp, string> = {
   equals: '===',
@@ -200,6 +247,7 @@ interface PropertyUse {
 
 interface Context {
   readonly uses: Map<IrPrim, OperandUse>;
+  readonly widths: Map<IrInt | IrPrim, Width>;
   readonly gets: PropertyUse[];
   readonly slots: Map<
     IrGet,
@@ -248,8 +296,11 @@ function rejectedOperands(
 
 function infer(node: IrNode, env: Environment, ctx: Context): Type {
   switch (node.kind) {
-    case 'int':
-      return INTEGER;
+    case 'int': {
+      const width = ctx.widths.get(node) ?? freshWidth(node.value < 0);
+      ctx.widths.set(node, width);
+      return numberOf(width);
+    }
     case 'bool':
       return BOOLEAN;
     case 'var': {
@@ -268,7 +319,13 @@ function infer(node: IrNode, env: Environment, ctx: Context): Type {
         ctx.uses.set(node, use);
         return signatureOf(node.op, use.operand);
       }
-      return PRIM_SIGNATURES[node.op];
+      if (node.op === 'boolean-equals' || node.op === 'boolean-not-equals') {
+        return BOOLEAN_OPERATOR;
+      }
+      const width =
+        ctx.widths.get(node) ?? freshWidth(WIDENING_OPS.has(node.op));
+      ctx.widths.set(node, width);
+      return numericSignature(node.op, width);
     }
     case 'lam': {
       const param = variable();
@@ -412,38 +469,38 @@ function infer(node: IrNode, env: Environment, ctx: Context): Type {
 const TARGETS: Record<
   DispatchedOp,
   {
-    readonly integer: PrimOp;
+    readonly number: PrimOp;
     readonly boolean: PrimOp;
     readonly onFunction: string;
     readonly onObject: string;
   }
 > = {
   equals: {
-    integer: 'equals',
+    number: 'equals',
     boolean: 'boolean-equals',
     onFunction: 'reference equality has no encoding',
     onObject: 'reference equality has no encoding',
   },
   'not-equals': {
-    integer: 'not-equals',
+    number: 'not-equals',
     boolean: 'boolean-not-equals',
     onFunction: 'reference equality has no encoding',
     onObject: 'reference equality has no encoding',
   },
   and: {
-    integer: 'integer-and',
+    number: 'integer-and',
     boolean: 'and',
     onFunction: 'a function is always truthy; write the right operand',
     onObject: 'an object is always truthy; write the right operand',
   },
   or: {
-    integer: 'integer-or',
+    number: 'integer-or',
     boolean: 'or',
     onFunction: 'a function is always truthy; write the left operand',
     onObject: 'an object is always truthy; write the left operand',
   },
   not: {
-    integer: 'integer-not',
+    number: 'integer-not',
     boolean: 'not',
     onFunction: 'a function is always truthy; write false',
     onObject: 'an object is always truthy; write false',
@@ -485,16 +542,21 @@ function resolveProperties(ctx: Context): void {
   }
 }
 
-function dispatch(prim: IrPrim, op: DispatchedOp, ctx: Context): PrimOp {
+function dispatch(
+  prim: IrPrim,
+  op: DispatchedOp,
+  ctx: Context,
+): { readonly op: PrimOp; readonly natural: boolean } {
   const use = ctx.uses.get(prim);
   if (!use) throw new Error('dispatched prim was never inferred');
   const operator = OPERATORS[op];
   const target = TARGETS[op];
-  switch (resolve(use.operand).kind) {
-    case 'integer':
-      return target.integer;
+  const operand = resolve(use.operand);
+  switch (operand.kind) {
+    case 'number':
+      return { op: target.number, natural: isNatural(operand.width) };
     case 'boolean':
-      return target.boolean;
+      return { op: target.boolean, natural: false };
     case 'arrow':
       throw new UnsupportedConstructError(
         `${operator} on a function — ${target.onFunction}`,
@@ -544,25 +606,39 @@ function dispatch(prim: IrPrim, op: DispatchedOp, ctx: Context): PrimOp {
  * two different shapes, and `===` / `!` / `&&` / `||` on objects
  * (reference equality has no encoding; an object is always truthy).
  */
-export function resolveOperators(ir: IrNode): IrNode {
+export interface ResolveResult {
+  readonly ir: IrNode;
+  readonly result: ValueKind | null;
+}
+
+export function resolveOperators(ir: IrNode): ResolveResult {
   const ctx: Context = {
     uses: new Map(),
+    widths: new Map(),
     gets: [],
     slots: new Map(),
     free: new Map(),
   };
-  infer(ir, new Map(), ctx);
+  const program = infer(ir, new Map(), ctx);
   resolveProperties(ctx);
+  const naturalOf = (node: IrInt | IrPrim): boolean => {
+    const width = ctx.widths.get(node);
+    return width !== undefined && isNatural(width);
+  };
   const rebuild = (node: IrNode): IrNode => {
     switch (node.kind) {
       case 'var':
       case 'bool':
-      case 'int':
         return node;
-      case 'prim':
-        return isDispatched(node.op)
-          ? IrPrim(dispatch(node, node.op, ctx), node.span)
-          : node;
+      case 'int':
+        return IrInt(node.value, node.span, naturalOf(node));
+      case 'prim': {
+        if (isDispatched(node.op)) {
+          const target = dispatch(node, node.op, ctx);
+          return IrPrim(target.op, node.span, target.natural);
+        }
+        return IrPrim(node.op, node.span, naturalOf(node));
+      }
       case 'lam':
         return IrLam(node.param, rebuild(node.body), node.span);
       case 'fix':
@@ -614,5 +690,15 @@ export function resolveOperators(ir: IrNode): IrNode {
         );
     }
   };
-  return rebuild(ir);
+  const rebuilt = rebuild(ir);
+  const resolved = resolve(program);
+  const result: ValueKind | null =
+    resolved.kind === 'number'
+      ? isNatural(resolved.width)
+        ? 'natural'
+        : 'integer'
+      : resolved.kind === 'boolean'
+        ? 'boolean'
+        : null;
+  return { ir: rebuilt, result };
 }
